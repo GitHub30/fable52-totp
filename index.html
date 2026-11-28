@@ -224,9 +224,9 @@
   <button class="fab-btn" id="fabBtn" type="button" aria-label="アカウントを追加" data-i18n-attr="aria-label:add" aria-haspopup="menu" aria-expanded="false"><svg><use href="#i-plus"/></svg></button>
 </div>
 
-<div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toastText"></span><button type="button" class="toast-action" id="toastAction" hidden></button></div>
+<div class="toast" id="toast" role="status" aria-live="polite" popover="manual"><span id="toastText"></span><button type="button" class="toast-action" id="toastAction" hidden></button></div>
 
-<div class="drop" id="drop" hidden aria-hidden="true">
+<div class="drop" id="drop" popover="manual" aria-hidden="true">
   <div class="drop-card"><svg><use href="#i-plus"/></svg><strong data-i18n="drop.title">ここにドロップして追加</strong><span data-i18n="drop.sub">QR コード画像・otpauth:// URL・セットアップキー</span></div>
 </div>
 
@@ -281,6 +281,7 @@
     <video id="scanVideo" playsinline muted></video>
     <div class="scan-frame" aria-hidden="true"></div>
     <p class="scan-msg" id="scanMsg" role="status"></p>
+    <button class="btn primary scan-paste" type="button" data-action="paste"><svg><use href="#i-paste"/></svg><span data-i18n="add.paste">クリップボードから貼り付け</span></button>
   </div>
 </dialog>
 

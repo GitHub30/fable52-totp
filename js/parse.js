@@ -193,8 +193,10 @@ export function parseInput(raw) {
     out.accounts.length = MAX_IMPORT;
   }
   if (!out.accounts.length && !out.hotp && !out.invalid && rest.length) {
-    const joined = rest.join('');
-    if (isValidKey(joined)) out.key = normalizeSecret(joined);
+    // A bare key is one token, or groups of four ("abcd efgh ..."), not ordinary prose.
+    const one = rest.join(' ');
+    const shaped = /^[A-Za-z2-7]+=*$/.test(one) || /^(?:[A-Za-z2-7]{4}[\s-]+)+[A-Za-z2-7]{1,4}=*$/.test(one);
+    if (shaped && isValidKey(one)) out.key = normalizeSecret(one);
   }
   return out;
 }

@@ -3,7 +3,7 @@ const K_VAULT = 'totp.vault.v1';
 const K_HISTORY = 'totp.history.v1';
 const K_PREFS = 'totp.prefs.v1';
 const K_SESSION = 'totp.session.v1';
-const HISTORY_MAX = 1000;
+const HISTORY_MAX = { use: 1000, other: 500 }; // separate caps: copies must not evict setup-key history
 const K_OWNER = 'totp.owner.v1';
 const K_NOAUTO = 'totp.noauto.v1';
 // Tombstones are tiny; keep them for years so a long-offline device cannot resurrect a deleted account.
@@ -28,7 +28,11 @@ export const uid = () => crypto.randomUUID();
 /** All records, including tombstones ({id, deletedAt, updatedAt}). */
 export function loadVault() {
   const v = read(K_VAULT, []);
-  return Array.isArray(v) ? v.filter((a) => a && typeof a.id === 'string') : [];
+  if (!Array.isArray(v)) return [];
+  // Storage is untrusted (hand edits, old versions, sync): drop records the UI could choke on.
+  return v
+    .filter((a) => a && typeof a.id === 'string' && (a.deletedAt || (typeof a.name === 'string' && typeof a.secret === 'string')))
+    .map((a) => (a.deletedAt || typeof a.issuer === 'string' ? a : { ...a, issuer: '' }));
 }
 export const saveVault = (list) => write(K_VAULT, list);
 export const live = (list) => list.filter((a) => !a.deletedAt);
@@ -38,9 +42,11 @@ export const loadHistory = () => {
   return Array.isArray(h) ? h : [];
 };
 export function logEvent(type, acc) {
-  const h = loadHistory();
+  const h = loadHistory().filter((e) => e && typeof e.t === 'number');
   h.push({ t: Date.now(), type, id: acc.id, label: label(acc) });
-  write(K_HISTORY, h.slice(-HISTORY_MAX));
+  const uses = h.filter((e) => e.type === 'use').slice(-HISTORY_MAX.use);
+  const other = h.filter((e) => e.type !== 'use').slice(-HISTORY_MAX.other);
+  write(K_HISTORY, [...uses, ...other].sort((a, b) => a.t - b.t));
 }
 export const clearHistory = () => write(K_HISTORY, null);
 

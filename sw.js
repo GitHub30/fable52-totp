@@ -5,7 +5,7 @@ const CACHE = 'totp-' + VERSION;
 const SHELL = [
   './', 'styles.css', 'manifest.webmanifest',
   'js/boot.js', 'js/app.js', 'js/totp.js', 'js/parse.js', 'js/store.js', 'js/i18n.js', 'js/sync.js', 'js/config.js', 'js/qr.js',
-  'vendor/jsqr.js', 'icons/icon.svg', 'icons/icon-192.png',
+  'vendor/jsqr.js', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
 ];
 const SCOPE = new URL('./', location.href);
 const SHELL_URLS = new Set(SHELL.map((p) => new URL(p, SCOPE).href));

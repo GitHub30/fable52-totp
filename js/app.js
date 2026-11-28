@@ -1,7 +1,7 @@
 import { isBase32, MIN_KEY_CHARS, normalizeSecret, totp } from './totp.js';
 import { parseInput, parseOtpauth, toOtpauth } from './parse.js';
 import {
-  clearHistory, findDuplicate, label, live, loadHistory, loadPrefs, loadVault, logEvent,
+  clearHistory, findDuplicate, label, live, loadHistory, loadOwner, loadPrefs, loadVault, logEvent,
   newAccount, savePrefs, saveVault, SORTS, tombstone,
 } from './store.js';
 import { applyLang, lang, pickLang, t } from './i18n.js';
@@ -39,36 +39,53 @@ let vault = loadVault();
 let visible = [];
 let rows = new Map(); // id -> {row, codeEl, counter, code}
 let copiedId = null;
+let order = null; // frozen row order (ids) so digit keys stay put while the page is in use
+let unsaved = false; // storage write failed: keep working from memory
 
 applyLang(pickLang(prefs.lang));
 sortSel.value = SORTS[prefs.sort] ? prefs.sort : 'recent';
 
 // ---------- Persistence helpers ----------
 /** Re-read storage first so another tab or a sync merge is never overwritten. */
-function mutate(fn) {
-  vault = loadVault();
+function mutate(fn, resort = false) {
+  if (!unsaved) vault = loadVault();
   fn(vault);
-  if (!saveVault(vault)) toast(t('storage.failed'));
-  render();
+  // Tombstones only matter to sync; a device that never synced can drop them.
+  if (!loadOwner()) vault = live(vault);
+  unsaved = !saveVault(vault);
+  render(resort);
   scheduleSync();
+  return !unsaved;
 }
+const storageError = () => toast(t('storage.failed'), { duration: 8000 });
 
 // ---------- Toast ----------
 let toastTimer;
-function toast(msg, { action, onAction, duration = 3200 } = {}) {
-  const box = $('toast'), btn = $('toastAction');
-  $('toastText').textContent = msg;
-  btn.hidden = !action;
-  if (action) {
-    btn.textContent = action;
-    btn.onclick = () => { box.hidden = true; onAction(); };
-  }
-  // Re-insert so the live region announces identical consecutive messages too.
-  box.hidden = true;
-  requestAnimationFrame(() => { box.hidden = false; });
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { box.hidden = true; }, action ? 9000 : duration);
+const undoStack = []; // pending undo callbacks; survive later toasts until the toast times out
+const toastBox = $('toast');
+function showToastBox(show) {
+  // A manual popover lives in the top layer, so the toast stays visible above modal dialogs.
+  try {
+    if (toastBox.matches(':popover-open')) toastBox.hidePopover();
+    if (show) toastBox.showPopover();
+  } catch { /* no popover support: plain fixed element */ }
+  toastBox.classList.toggle('show', show);
 }
+function toast(msg, { onUndo, duration = 3200 } = {}) {
+  const btn = $('toastAction');
+  $('toastText').textContent = msg;
+  if (onUndo) undoStack.push(onUndo);
+  btn.hidden = !undoStack.length;
+  btn.textContent = t('undo');
+  showToastBox(true);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { undoStack.length = 0; showToastBox(false); }, undoStack.length ? 10000 : duration);
+}
+$('toastAction').addEventListener('click', () => {
+  const undo = undoStack.pop();
+  if (!undoStack.length) showToastBox(false);
+  undo?.();
+});
 
 // ---------- List ----------
 const fmt = (code) => {
@@ -77,10 +94,22 @@ const fmt = (code) => {
 };
 const counterOf = (a, ms = Date.now()) => Math.floor(ms / 1000 / (a.period || 30));
 
-function render() {
+/**
+ * @param resort re-apply the sort order. Copying, editing and deleting keep the current
+ * order so a row never jumps away under the user and "press 3" keeps meaning the same account.
+ */
+function render(resort = true) {
   const all = live(vault);
   const q = searchInput.value.trim().toLowerCase();
-  visible = all.filter((a) => !q || label(a).toLowerCase().includes(q)).sort(SORTS[sortSel.value]);
+  const sorted = [...all].sort(SORTS[sortSel.value]);
+  if (!resort && order) {
+    const pos = new Map(order.map((id, i) => [id, i]));
+    sorted.sort((a, b) => (pos.get(a.id) ?? -1) - (pos.get(b.id) ?? -1));
+  }
+  order = sorted.map((a) => a.id);
+  visible = sorted.filter((a) => !q || label(a).toLowerCase().includes(q));
+  const focused = document.activeElement?.closest?.('#list [data-id], #list [data-edit]');
+  const focusKey = focused && (focused.dataset.id ? ['id', focused.dataset.id] : ['edit', focused.dataset.edit]);
   const old = rows;
   rows = new Map();
   const frag = document.createDocumentFragment();
@@ -88,16 +117,20 @@ function render() {
     const name = label(a);
     const prev = old.get(a.id);
     const codeEl = el('span', { class: 'code', text: prev ? prev.codeEl.textContent : '       ' });
-    const copy = el('button', { class: 'copy', type: 'button', 'data-id': a.id, 'aria-label': t('copy.aria', { name }) },
+    // No aria-label: the accessible name is "<account> <code>", so screen readers read the code.
+    const copy = el('button', { class: 'copy', type: 'button', 'data-id': a.id, title: t('copy.aria', { name }) },
       el('span', { class: 'label', text: name }), codeEl);
+    const own = (a.period || 30) !== 30;
+    const left = own ? el('span', { class: 'own-left' }) : null;
     const more = el('button', { class: 'icon-btn', type: 'button', 'data-edit': a.id, 'aria-label': t('edit.aria', { name }) }, icon('more'));
     const hint = el('kbd', { class: 'hint', 'aria-hidden': 'true', text: i < 10 ? String((i + 1) % 10) : '' });
-    const row = el('li', { class: 'row' + (a.id === copiedId ? ' copied' : '') }, copy, more, hint);
+    const row = el('li', { class: 'row' + (a.id === copiedId ? ' copied' : '') + (own ? ' own' : '') }, copy, ...(left ? [left] : []), more, hint);
     // Only reuse a previous result that actually finished computing.
-    rows.set(a.id, { row, codeEl, counter: prev?.code ? prev.counter : -1, code: prev?.code ?? '' });
+    rows.set(a.id, { row, codeEl, left, period: a.period || 30, counter: prev?.code ? prev.counter : -1, code: prev?.code ?? '' });
     frag.append(row);
   });
   list.replaceChildren(frag);
+  if (focusKey) list.querySelector(`[data-${focusKey[0]}="${CSS.escape(focusKey[1])}"]`)?.focus();
   $('toolbar').hidden = all.length === 0;
   const empty = $('empty');
   empty.hidden = visible.length > 0;
@@ -107,7 +140,19 @@ function render() {
     $('emptyBody').hidden = $('emptyActions').hidden = searching;
     empty.querySelector('.empty-art').style.display = searching ? 'none' : '';
   }
+  paintOwnPeriods();
   updateCodes();
+}
+
+/** Accounts whose period is not 30 s get their own countdown instead of the shared bar. */
+function paintOwnPeriods() {
+  const sec = Math.floor(Date.now() / 1000);
+  for (const r of rows.values()) {
+    if (!r.left) continue;
+    const left = r.period - (sec % r.period);
+    r.left.textContent = t('remaining', { n: left });
+    r.row.classList.toggle('ending-own', left <= 5);
+  }
 }
 
 function updateCodes() {
@@ -117,6 +162,7 @@ function updateCodes() {
     const counter = counterOf(a, now);
     if (!r || r.counter === counter) continue;
     r.counter = counter;
+    r.code = ''; // never hand out the previous window's code while the new one is computed
     totp(a, now).then(
       (code) => {
         if (r.counter !== counter) return;
@@ -144,6 +190,7 @@ function paintClock() {
 }
 function tick() {
   if (paintClock() === 30) syncBar();
+  paintOwnPeriods();
   updateCodes();
   setTimeout(tick, 1000 - (Date.now() % 1000) + 5);
 }
@@ -173,7 +220,7 @@ async function copyCode(id) {
   const code = r && r.code && r.counter === counterOf(a) ? r.code : await totp(a).catch(() => '');
   if (!code || !(await writeClipboard(code))) return toast(t('copy.failed'));
   copiedId = id;
-  mutate((v) => {
+  const ok = mutate((v) => {
     const rec = v.find((x) => x.id === id);
     if (!rec || rec.deletedAt) return;
     rec.lastUsedAt = Date.now();
@@ -181,6 +228,7 @@ async function copyCode(id) {
     logEvent('use', rec);
   });
   toast(t('copied', { name: label(a) }), { duration: 2200 });
+  if (!ok) setTimeout(storageError, 2300);
   setTimeout(() => {
     if (copiedId === id) { copiedId = null; rows.get(id)?.row.classList.remove('copied'); }
   }, 1500);
@@ -197,7 +245,8 @@ list.addEventListener('click', (e) => {
 function addDrafts(drafts) {
   const added = [];
   let dup = 0;
-  mutate((v) => {
+  searchInput.value = '';
+  const ok = mutate((v) => {
     for (const d of drafts) {
       if (findDuplicate(v, d)) { dup++; continue; }
       const a = newAccount(d);
@@ -205,19 +254,28 @@ function addDrafts(drafts) {
       logEvent('add', a);
       added.push(a);
     }
-  });
-  if (added.length) {
-    searchInput.value = '';
-    render();
-    toast(added.length === 1 ? t('added', { name: label(added[0]) }) : t('added.many', { n: added.length }));
-    rows.get(added[0].id)?.row.scrollIntoView({ block: 'nearest' });
-  } else if (dup) toast(t('duplicate'));
+  }, true);
+  if (!ok) storageError();
+  else if (added.length) toast(added.length === 1 ? t('added', { name: label(added[0]) }) : t('added.many', { n: added.length }));
+  else if (dup) toast(t('duplicate'));
+  if (added.length) rows.get(added[0].id)?.row.scrollIntoView({ block: 'nearest' });
   return added.length + dup;
 }
 
 /** Handle any text (URL list, export file, bare key). Returns true if it was understood. */
-function ingestText(text, noneKey = 'import.none') {
-  const r = parseInput(text);
+const ingestText = (text) => ingestTexts([text]);
+/** Each text (file, QR payload, clipboard) is parsed on its own, then everything is added at once. */
+function ingestTexts(texts) {
+  const r = { accounts: [], key: null, hotp: 0, invalid: 0 };
+  const keys = [];
+  for (const text of texts) {
+    const p = parseInput(text);
+    r.accounts.push(...p.accounts);
+    if (p.key) keys.push(p.key);
+    r.hotp += p.hotp;
+    r.invalid += p.invalid;
+  }
+  if (!r.accounts.length && keys.length === 1) r.key = keys[0];
   if (r.accounts.length) {
     closeDialogs();
     addDrafts(r.accounts);
@@ -225,7 +283,10 @@ function ingestText(text, noneKey = 'import.none') {
     return true;
   }
   if (r.key) { openKeyDialog({ key: r.key }); return true; }
-  toast(t(r.hotp ? 'import.hotp' : r.invalid ? 'import.invalid' : noneKey, { n: r.invalid }));
+  const msg = t(r.hotp ? 'import.hotp' : r.invalid ? 'import.invalid' : 'import.none', { n: r.invalid });
+  // While typing in the add form, report next to the field instead of behind it.
+  if (keyDialog.open && !editingId) setError(fKey, msg);
+  else toast(msg);
   return false;
 }
 
@@ -239,7 +300,7 @@ async function ingestBlobs(blobs) {
       } else if (b.size < 2_000_000) texts.push(await b.text());
     } catch { /* unreadable file: reported as "nothing found" below */ }
   }
-  ingestText(texts.join('\n'));
+  ingestTexts(texts);
 }
 
 async function pasteFromClipboard() {
@@ -268,8 +329,8 @@ document.addEventListener('paste', (e) => {
   if (!cd) return;
   const text = cd.getData('text/plain');
   if (inField(e.target)) {
-    // Pasting a whole otpauth URL into the key field adds the account directly.
-    if (e.target.id === 'fKey' && /otpauth(-migration)?:\/\//i.test(text)) {
+    // Pasting a whole otpauth URL into any of our text fields adds the account directly.
+    if (['fKey', 'fName', 'search'].includes(e.target.id) && /^\s*otpauth(-migration)?:\/\//i.test(text)) {
       e.preventDefault();
       ingestText(text);
     }
@@ -284,14 +345,21 @@ document.addEventListener('paste', (e) => {
 // Drag & drop anywhere on the page.
 let dragDepth = 0, internalDrag = false;
 const acceptsDrag = (e) => !internalDrag && [...(e.dataTransfer?.types || [])].some((x) => x === 'Files' || x === 'text/plain' || x === 'text/uri-list');
-const hideDrop = () => { dragDepth = 0; $('drop').hidden = true; };
+const dropBox = $('drop');
+function showDrop(show) {
+  try {
+    if (dropBox.matches(':popover-open') !== show) show ? dropBox.showPopover() : dropBox.hidePopover();
+  } catch { /* no popover support */ }
+  dropBox.classList.toggle('show', show);
+}
+const hideDrop = () => { dragDepth = 0; showDrop(false); };
 addEventListener('dragstart', () => { internalDrag = true; });
 addEventListener('dragend', () => { internalDrag = false; });
 addEventListener('dragenter', (e) => {
   if (!acceptsDrag(e)) return;
   e.preventDefault();
   dragDepth++;
-  $('drop').hidden = false;
+  showDrop(true);
 });
 addEventListener('dragover', (e) => {
   if (!acceptsDrag(e)) return;
@@ -323,9 +391,13 @@ function openDialog(d) {
   d.showModal();
 }
 for (const d of dialogs) {
-  // Click on the backdrop closes (the dialog element itself is the only target there).
-  d.addEventListener('pointerdown', (e) => { if (e.target === d) d.close(); });
-  d.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) d.close(); });
+  d.addEventListener('click', (e) => {
+    if (e.target.closest('[data-close]')) return d.close();
+    // A click that lands outside the dialog's box is a click on the backdrop.
+    if (e.target !== d || !e.clientX && !e.clientY) return;
+    const r = d.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
+  });
 }
 
 // ---------- Setup key / edit dialog ----------
@@ -375,15 +447,17 @@ $('keyForm').addEventListener('submit', (e) => {
   if (editingId) {
     if (!name) { setError(fName, t('err.name')); return fName.focus(); }
     const id = editingId;
-    mutate((v) => {
+    let saved = false;
+    const ok = mutate((v) => {
       const rec = v.find((x) => x.id === id);
       if (!rec || rec.deletedAt) return;
       rec.name = name;
       rec.issuer = fIssuer.value.trim();
       rec.updatedAt = Math.max(Date.now(), (rec.updatedAt || 0) + 1);
+      saved = true;
     });
     keyDialog.close();
-    return toast(t('saved'));
+    return ok ? saved && toast(t('saved')) : storageError();
   }
   const key = normalizeSecret(fKey.value);
   const nameErr = name ? '' : t('err.name');
@@ -406,12 +480,10 @@ $('deleteBtn').addEventListener('click', () => {
     if (i >= 0) { v[i] = tombstone(acc); logEvent('delete', acc); }
   });
   toast(t('deleted', { name: label(acc) }), {
-    action: t('undo'),
-    onAction: () => mutate((v) => {
+    onUndo: () => mutate((v) => {
       const i = v.findIndex((x) => x.id === backup.id);
       const restored = { ...backup, updatedAt: Math.max(Date.now(), ((i >= 0 && v[i].updatedAt) || 0) + 1) };
       if (i >= 0) v[i] = restored; else v.push(restored);
-      logEvent('add', restored);
     }),
   });
 });
@@ -419,14 +491,17 @@ $('deleteBtn').addEventListener('click', () => {
 // ---------- Scanner ----------
 const scanDialog = $('scanDialog');
 let stopScan = null;
+let scanSeq = 0;
 async function openScanner() {
   if (scanDialog.open) return;
   openDialog(scanDialog);
+  const my = ++scanSeq; // a close + reopen while the camera is starting must not leak a stream
   const msg = $('scanMsg');
   msg.textContent = t('scan.starting');
+  scanDialog.classList.remove('denied');
   try {
     const { startScanner } = await import('./qr.js');
-    if (!scanDialog.open) return;
+    if (my !== scanSeq || !scanDialog.open) return;
     let lastBad = '';
     const stop = await startScanner($('scanVideo'), (texts) => {
       const joined = texts.join('\n');
@@ -443,14 +518,16 @@ async function openScanner() {
       }
       return false;
     });
-    if (!scanDialog.open) return stop();
+    if (my !== scanSeq || !scanDialog.open) return stop();
     stopScan = stop;
     msg.textContent = t('scan.hint');
   } catch {
+    if (my !== scanSeq) return;
     msg.textContent = t('scan.denied');
+    scanDialog.classList.add('denied');
   }
 }
-scanDialog.addEventListener('close', () => { stopScan?.(); stopScan = null; });
+scanDialog.addEventListener('close', () => { scanSeq++; stopScan?.(); stopScan = null; });
 
 // ---------- FAB / actions ----------
 const fabBtn = $('fabBtn'), fabMenu = $('fabMenu');
@@ -464,6 +541,14 @@ fabBtn.addEventListener('click', () => {
   fabBtn.setAttribute('aria-expanded', String(open));
   if (open) fabMenu.querySelector('[data-action="key"]').focus();
 });
+$('fab').addEventListener('keydown', (e) => {
+  if (fabMenu.hidden || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  e.preventDefault();
+  const items = [...fabMenu.querySelectorAll('[role="menuitem"]')];
+  const i = items.indexOf(document.activeElement);
+  items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+});
+$('fab').addEventListener('focusout', (e) => { if (e.relatedTarget && !$('fab').contains(e.relatedTarget)) closeFab(); });
 document.addEventListener('click', (e) => {
   const act = e.target.closest('[data-action]')?.dataset.action;
   if (act) {
@@ -478,28 +563,39 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !fabMenu.hidden) { closeFab(); return fabBtn.focus(); }
   if (e.target === searchInput) {
-    if (e.key === 'Enter' && !e.isComposing && visible[0]) { e.preventDefault(); copyCode(visible[0].id); }
-    else if (e.key === 'Escape') { searchInput.value = ''; render(); searchInput.blur(); }
+    if (e.key === 'Enter' && !e.isComposing && visible[0]) {
+      // Search, Enter, done: copy the best match and get out of the way.
+      e.preventDefault();
+      const id = visible[0].id;
+      searchInput.value = '';
+      searchInput.blur();
+      render();
+      copyCode(id);
+    } else if (e.key === 'Escape') { searchInput.value = ''; render(); searchInput.blur(); }
     return;
   }
-  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || inField(e.target) || anyDialogOpen()) return;
-  // e.code keeps working while a Japanese IME is active (e.key is "Process" then).
-  const digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1] ?? (/^\d$/.test(e.key) ? e.key : null);
-  if (digit !== null && !e.shiftKey) {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.repeat || anyDialogOpen() || !fabMenu.hidden) return;
+  if (inField(e.target) && e.target !== sortSel) return;
+  // While a Japanese IME is active e.key is "Process"; fall back to the physical key then.
+  const digit = /^\d$/.test(e.key) ? e.key
+    : ['Process', 'Unidentified'].includes(e.key) ? /^Digit(\d)$/.exec(e.code)?.[1] ?? null : null;
+  if (digit !== null) {
     const acc = visible[(Number(digit) + 9) % 10];
     if (acc) { e.preventDefault(); copyCode(acc.id); }
     return;
   }
+  if (e.shiftKey || e.target === sortSel) return;
   if (e.key === '/' || e.code === 'Slash') { e.preventDefault(); searchInput.focus(); }
   else if (e.code === 'KeyN') { e.preventDefault(); openKeyDialog(); }
   else if (e.code === 'KeyS') { e.preventDefault(); openScanner(); }
 });
 
-searchInput.addEventListener('input', render);
+searchInput.addEventListener('input', () => render());
 sortSel.addEventListener('change', () => {
   prefs = { ...loadPrefs(), sort: sortSel.value };
   savePrefs(prefs);
   render();
+  sortSel.blur();
 });
 
 // ---------- Drawer ----------
@@ -513,7 +609,7 @@ drawer.addEventListener('click', (e) => {
 
 // ---------- Statistics ----------
 function openStats() {
-  const history = loadHistory();
+  const history = loadHistory().filter((h) => h && typeof h.t === 'number' && typeof h.type === 'string');
   const accounts = live(vault);
   const uses = history.filter((h) => h.type === 'use');
   const today = new Date().setHours(0, 0, 0, 0);
@@ -545,7 +641,7 @@ function openStats() {
   body.replaceChildren(
     el('div', { class: 'tiles' },
       tile(accounts.length, 'stats.accounts'),
-      tile(accounts.reduce((n, a) => n + (a.useCount || 0), 0), 'stats.uses'),
+      tile(uses.length, 'stats.uses'),
       tile(uses.filter((h) => h.t >= today).length, 'stats.today')),
     section('stats.top', rank),
     section('stats.useHistory', events(uses)),
@@ -597,6 +693,13 @@ $('importFile').addEventListener('change', (e) => {
 function applyTheme() {
   if (prefs.theme === 'light' || prefs.theme === 'dark') document.documentElement.dataset.theme = prefs.theme;
   else delete document.documentElement.dataset.theme;
+  // Keep the browser / status bar colour in step with a forced theme.
+  const dark = prefs.theme === 'dark', light = prefs.theme === 'light';
+  const metas = document.querySelectorAll('meta[name="theme-color"]');
+  if (metas.length === 2) {
+    metas[0].content = dark ? '#0e1318' : '#f8fafd';
+    metas[1].content = light ? '#f8fafd' : '#0e1318';
+  }
 }
 $('themeSel').addEventListener('change', (e) => {
   prefs = { ...loadPrefs(), theme: e.target.value };
@@ -619,6 +722,7 @@ $('wipeBtn').addEventListener('click', () => {
   mutate((v) => v.forEach((a, i) => { if (!a.deletedAt) v[i] = tombstone(a); }));
   clearHistory();
   closeDialogs();
+  toast(t('set.wipe.done'));
 });
 
 $('signOutBtn').addEventListener('click', () => { signOut(); toast(t('signedout')); });
@@ -657,14 +761,14 @@ function renderSyncUi() {
 }
 accountBtn.addEventListener('click', openSettings);
 onSyncChange(renderSyncUi);
-setVaultListener(() => { vault = loadVault(); render(); });
+setVaultListener(() => refresh());
 document.addEventListener('totp:signedin', () => toast(t('signin.ok')));
 document.addEventListener('totp:signin-failed', () => toast(t('signin.failed')));
 document.addEventListener('totp:sync-rejected', () => toast(t('sync.rejected'), { duration: 6000 }));
 
 // ---------- Lifecycle ----------
 function refresh() {
-  vault = loadVault();
+  if (!unsaved) vault = loadVault();
   render();
 }
 document.addEventListener('visibilitychange', () => {
@@ -680,6 +784,7 @@ addEventListener('storage', (e) => {
 addEventListener('online', () => syncNow());
 addEventListener('pageshow', (e) => { if (e.persisted) { refresh(); syncBar(); } });
 
+applyTheme();
 render();
 syncBar();
 tick();
@@ -703,5 +808,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 
 // PWA shortcuts (manifest.webmanifest): ./?action=scan | key
 const action = new URLSearchParams(location.search).get('action');
+// Drop the parameter so a reload does not reopen the dialog or the camera.
+if (action) history.replaceState(null, '', location.pathname);
 if (action === 'scan') openScanner();
 else if (action === 'key') openKeyDialog();

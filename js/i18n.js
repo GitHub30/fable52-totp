@@ -1,6 +1,7 @@
 // Tiny i18n: Japanese is the static HTML default, English is applied at runtime.
 const ja = {
   'app.name': 'TOTP Authenticator',
+  title: 'TOTP Authenticator – ブラウザで使える無料の 2 段階認証アプリ',
   menu: 'メニュー',
   search: '検索…',
   'search.label': 'アカウントを検索',
@@ -95,6 +96,7 @@ const ja = {
   'set.clearHistory': '履歴を消去',
   'set.clearHistory.done': '履歴を消去しました',
   'set.wipe': 'すべてのアカウントを削除',
+  'set.wipe.done': 'すべてのアカウントを削除しました',
   'set.wipe.confirm': 'この端末（ログイン中はクラウドも）のすべてのアカウントを削除します。元に戻せません。よろしいですか？',
   'set.shortcuts': 'キーボード: 1〜9・0 でコピー / 「/」で検索 / N でキー入力 / S でスキャン',
   signin: 'ログイン',
@@ -115,6 +117,7 @@ const ja = {
 
 const en = {
   'app.name': 'TOTP Authenticator',
+  title: 'TOTP Authenticator – free two-factor authentication app for your browser',
   menu: 'Menu',
   search: 'Search…',
   'search.label': 'Search accounts',
@@ -209,6 +212,7 @@ const en = {
   'set.clearHistory': 'Clear history',
   'set.clearHistory.done': 'History cleared',
   'set.wipe': 'Delete all accounts',
+  'set.wipe.done': 'All accounts deleted',
   'set.wipe.confirm': 'This deletes every account on this device (and in the cloud while signed in). This cannot be undone. Continue?',
   'set.shortcuts': 'Keyboard: 1–9, 0 to copy / "/" to search / N to enter a key / S to scan',
   signin: 'Sign in',
@@ -246,6 +250,7 @@ export function t(key, vars) {
 export function applyLang(next, root = document) {
   lang = next;
   document.documentElement.lang = lang;
+  document.title = t('title');
   for (const el of root.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
   for (const el of root.querySelectorAll('[data-i18n-attr]')) {
     for (const pair of el.dataset.i18nAttr.split(';')) {
