@@ -1,0 +1,17 @@
+name = "fable52-totp-sync"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[vars]
+# Comma-separated list of site origins allowed to call the API.
+ALLOWED_ORIGINS = "https://github30.github.io"
+# Google OAuth client ID (public). Must match js/config.js.
+GOOGLE_CLIENT_ID = ""
+
+[[d1_databases]]
+binding = "DB"
+database_name = "fable52-totp-db"
+database_id = "d0071d0c-1503-499a-a52f-c015b7a34c00"
+
+# Secrets (set once with `wrangler secret put`): SESSION_SECRET, VAULT_KEY

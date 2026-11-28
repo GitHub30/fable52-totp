@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TOTP Authenticator – ブラウザで使える無料の 2 段階認証アプリ</title>
+<meta name="description" content="Google Authenticator 互換の無料 TOTP 認証アプリ。QR コードのスキャン・貼り付け・ドラッグ＆ドロップで追加、数字キー 1 つで 6 桁コードをコピー。インストール不要、オフライン対応の PWA。Free Google Authenticator compatible 2FA web app.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/ https://fable52-totp-sync.6u.workers.dev; img-src 'self' data: blob: https://*.googleusercontent.com; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f8fafd" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1318" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="TOTP">
+<meta name="application-name" content="TOTP Authenticator">
+<link rel="canonical" href="https://github30.github.io/fable52-totp/">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="TOTP Authenticator">
+<meta property="og:title" content="TOTP Authenticator – ブラウザで使える無料の 2 段階認証アプリ">
+<meta property="og:description" content="Google Authenticator 互換。QR スキャン・貼り付け・ドラッグ＆ドロップで追加し、数字キー 1 つでワンタイムコードをコピー。">
+<meta property="og:url" content="https://github30.github.io/fable52-totp/">
+<meta property="og:image" content="https://github30.github.io/fable52-totp/icons/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="ja_JP">
+<meta property="og:locale:alternate" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="styles.css">
+<script src="js/boot.js"></script>
+<link rel="modulepreload" href="js/app.js">
+<link rel="modulepreload" href="js/totp.js">
+<link rel="modulepreload" href="js/store.js">
+<link rel="modulepreload" href="js/parse.js">
+<link rel="modulepreload" href="js/i18n.js">
+<link rel="modulepreload" href="js/sync.js">
+<link rel="modulepreload" href="js/config.js">
+<script type="module" src="js/app.js"></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebApplication",
+      "@id": "https://github30.github.io/fable52-totp/#app",
+      "name": "TOTP Authenticator",
+      "url": "https://github30.github.io/fable52-totp/",
+      "description": "Google Authenticator 互換の無料 TOTP（時間ベースのワンタイムパスワード）認証 Web アプリ。QR コードのスキャン、貼り付け、ドラッグ＆ドロップでアカウントを追加でき、数字キーでコードをコピーできます。",
+      "applicationCategory": "SecurityApplication",
+      "operatingSystem": "Any (Web browser)",
+      "browserRequirements": "Requires JavaScript and Web Crypto API",
+      "inLanguage": ["ja", "en"],
+      "isAccessibleForFree": true,
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "image": "https://github30.github.io/fable52-totp/icons/icon-512.png",
+      "screenshot": "https://github30.github.io/fable52-totp/icons/og.png",
+      "codeRepository": "https://github.com/GitHub30/fable52-totp",
+      "featureList": [
+        "RFC 6238 TOTP (SHA-1 / SHA-256 / SHA-512, 6–8 digits)",
+        "In-app camera QR code scanner",
+        "Add by pasting or dropping a QR image, otpauth:// URL or setup key",
+        "Import Google Authenticator export QR codes (otpauth-migration://)",
+        "Copy codes with number keys 1–9 and 0",
+        "Sort by last used, most used or date added",
+        "Usage statistics and history",
+        "Export account names and secret keys",
+        "Optional Google sign-in with encrypted cloud sync",
+        "Installable offline-capable full-screen PWA"
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://github30.github.io/fable52-totp/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "TOTP Authenticator とは何ですか？",
+          "acceptedAnswer": { "@type": "Answer", "text": "ブラウザだけで動く無料の 2 段階認証（2FA）アプリです。RFC 6238 の TOTP に準拠しており、Google Authenticator に対応しているサービスならそのまま利用できます。" }
+        },
+        {
+          "@type": "Question",
+          "name": "シークレットキーはどこに保存されますか？",
+          "acceptedAnswer": { "@type": "Answer", "text": "既定ではお使いの端末のブラウザ内にのみ保存され、外部には送信されません。Google でログインした場合に限り、Cloudflare 上に暗号化して保存され、端末間で同期されます。" }
+        },
+        {
+          "@type": "Question",
+          "name": "アカウントはどうやって追加しますか？",
+          "acceptedAnswer": { "@type": "Answer", "text": "アプリ内カメラで QR コードをスキャンする、セットアップキーを入力する、QR コード画像・otpauth:// URL・セットアップキーを貼り付ける、またはドラッグ＆ドロップする、の 4 通りです。" }
+        },
+        {
+          "@type": "Question",
+          "name": "Google Authenticator から移行できますか？",
+          "acceptedAnswer": { "@type": "Answer", "text": "はい。Google Authenticator の「アカウントを移行」で表示されるエクスポート用 QR コードをスキャン、または画像として貼り付けると、まとめて取り込めます。" }
+        },
+        {
+          "@type": "Question",
+          "name": "オフラインでも使えますか？",
+          "acceptedAnswer": { "@type": "Answer", "text": "はい。PWA としてインストールでき、コードの生成は端末内で行われるためオフラインでも動作します。" }
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" hidden aria-hidden="true">
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3zm3 5a5 5 0 1 1 0 10 5 5 0 0 1 0-10m0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><path d="M3 5h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1m2 3v2h2V8zm3 0v2h2V8zm3 0v2h2V8zm3 0v2h2V8zm3 0v2h2V8zM5 11v2h2v-2zm3 0v2h2v-2zm3 0v2h2v-2zm3 0v2h2v-2zm3 0v2h2v-2zM8 14v2h8v-2z"/></symbol>
+  <symbol id="i-paste" viewBox="0 0 24 24"><path d="M19 3h-4.2a3 3 0 0 0-5.6 0H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2m-7 0a1 1 0 1 1 0 2 1 1 0 0 1 0-2m7 16H5V5h2v3h10V5h2z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4m0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4m0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6z"/></symbol>
+  <symbol id="i-stats" viewBox="0 0 24 24"><path d="M4 20V10h4v10zm6 0V4h4v16zm6 0v-7h4v7z"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.7l-2-3.4a.5.5 0 0 0-.6-.2l-2.5 1a7.300 7.300 0 0 0-1.700-1L14.400 2.400a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4L9 5.100a7.300 7.300 0 0 0-1.700 1l-2.500-1a.5.5 0 0 0-.6.2l-2 3.400a.5.5 0 0 0 .1.700L4.600 11a7.600 7.600 0 0 0 0 2l-2.100 1.600a.5.5 0 0 0-.1.700l2 3.400c.1.200.4.300.6.200l2.500-1c.5.400 1.100.700 1.700 1l.4 2.700c0 .200.200.400.500.400h4c.200 0 .500-.200.500-.400l.400-2.700a7.300 7.300 0 0 0 1.700-1l2.500 1c.200.100.500 0 .6-.200l2-3.400a.5.5 0 0 0-.1-.700zM12 15.500a3.500 3.500 0 1 1 0-7 3.500 3.500 0 0 1 0 7"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M19.400 10a7.500 7.500 0 0 0-14-2A6 6 0 0 0 6 20h13a5 5 0 0 0 .4-10M10 17l-3.500-3.500 1.400-1.400L10 14.200l5.200-5.200 1.400 1.400z"/></symbol>
+  <symbol id="i-cloud-off" viewBox="0 0 24 24"><path d="M19.400 10a7.500 7.500 0 0 0-11.700-4.600l1.500 1.500A5.500 5.500 0 0 1 17.500 11v.500H19a3 3 0 0 1 1.800 5.400l1.400 1.400A5 5 0 0 0 19.400 10M3 5.300l2.800 2.700A6 6 0 0 0 6 20h11.700l2 2 1.300-1.300L4.300 4zM7.700 10l8 8H6a4 4 0 0 1 0-8z"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M12 4V1L8 5l4 4V6a6 6 0 0 1 5.300 8.800l1.500 1.500A8 8 0 0 0 12 4m0 14a6 6 0 0 1-5.300-8.800L5.200 7.700A8 8 0 0 0 12 20v3l4-4-4-4z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8m0 2c-2.700 0-8 1.300-8 4v2h16v-2c0-2.700-5.300-4-8-4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.200 4.800 12l-1.400 1.400L9 19 21 7l-1.400-1.400z"/></symbol>
+</svg>
+
+<div class="progress" aria-hidden="true"><div class="progress-bar" id="progressBar"></div></div>
+
+<header class="appbar">
+  <button class="icon-btn" id="menuBtn" type="button" aria-label="メニュー" data-i18n-attr="aria-label:menu" aria-haspopup="dialog"><svg><use href="#i-menu"/></svg></button>
+  <search class="search">
+    <input id="search" type="search" placeholder="検索…" aria-label="アカウントを検索" data-i18n-attr="placeholder:search;aria-label:search.label" autocomplete="off" spellcheck="false" enterkeyhint="search">
+    <kbd class="search-kbd" aria-hidden="true">/</kbd>
+  </search>
+  <button class="icon-btn account-btn" id="accountBtn" type="button" aria-label="アカウントと同期" data-i18n-attr="aria-label:account"><svg><use href="#i-cloud-off"/></svg></button>
+</header>
+
+<main id="main">
+<div class="app">
+  <div class="toolbar" id="toolbar" hidden>
+    <label class="sort"><span data-i18n="sort">並び替え</span>
+      <select id="sort">
+        <option value="recent" data-i18n="sort.recent">最後に使用した順</option>
+        <option value="frequent" data-i18n="sort.frequent">使用頻度順</option>
+        <option value="added" data-i18n="sort.added">追加した順</option>
+      </select>
+    </label>
+    <span class="remaining" id="remaining"></span>
+  </div>
+
+  <ol class="list" id="list"></ol>
+
+  <section class="empty" id="empty" hidden>
+    <svg class="empty-art" viewBox="0 0 96 96" aria-hidden="true"><rect x="8" y="8" width="80" height="80" rx="20" fill="var(--primary-soft)"/><path d="M28 28h16v16H28zm4 4v8h8v-8zm20-4h16v16H52zm4 4v8h8v-8zM28 52h16v16H28zm4 4v8h8v-8zm20-4h6v6h-6zm10 0h6v6h-6zm-10 10h6v6h-6zm10 0h6v6h-6z" fill="var(--primary)"/></svg>
+    <h2 id="emptyTitle" data-i18n="empty.title">まだアカウントがありません</h2>
+    <p id="emptyBody" data-i18n="empty.body">QR コードをスキャンするか、セットアップキーを入力してください。QR コード画像や otpauth:// URL の貼り付け（Ctrl+V）・ドラッグ＆ドロップでも追加できます。</p>
+    <div class="empty-actions" id="emptyActions">
+      <button class="btn primary" type="button" data-action="scan"><svg><use href="#i-camera"/></svg><span data-i18n="add.scan">QR コードをスキャン</span></button>
+      <button class="btn" type="button" data-action="key"><svg><use href="#i-key"/></svg><span data-i18n="add.key">セットアップキーを入力</span></button>
+      <button class="btn" type="button" data-action="paste"><svg><use href="#i-paste"/></svg><span data-i18n="add.paste">クリップボードから貼り付け</span></button>
+    </div>
+  </section>
+
+</div>
+
+  <section class="about" aria-labelledby="aboutTitle">
+    <h1 id="aboutTitle">TOTP Authenticator</h1>
+    <div lang="ja" class="about-ja">
+      <p class="lead">ブラウザで使える無料の 2 段階認証アプリ</p>
+      <p>TOTP Authenticator は、Google Authenticator と互換性のある時間ベースのワンタイムパスワード（TOTP / RFC 6238）を生成する Web アプリです。インストール不要で、PWA としてホーム画面に追加すればフルスクリーン・オフラインで動作します。</p>
+      <h2>特長</h2>
+      <ul>
+        <li><strong>最小の操作でコピー:</strong> 各コードの右端に表示される 1〜9・0 のキーを押すだけで 6 桁のコードをコピーできます。</li>
+        <li><strong>4 通りの追加方法:</strong> アプリ内カメラでの QR コードスキャン、セットアップキーの入力、QR コード画像・<code>otpauth://</code> URL・セットアップキーの貼り付け、ドラッグ＆ドロップ。</li>
+        <li><strong>並び替え:</strong> 最後に使用した順・使用頻度順・追加した順。</li>
+        <li><strong>統計とエクスポート:</strong> 追加履歴・使用履歴の確認、アカウント名とシークレットキーのエクスポート。</li>
+        <li><strong>クラウド同期（任意）:</strong> Google でログインすると、シークレットキーを Cloudflare に暗号化して保存し、端末間で同期します。</li>
+      </ul>
+      <h2>よくある質問</h2>
+      <dl>
+        <dt>シークレットキーはどこに保存されますか？</dt>
+        <dd>既定ではお使いの端末のブラウザ内にのみ保存され、外部には送信されません。Google でログインした場合に限り、Cloudflare 上に暗号化して保存されます。</dd>
+        <dt>Google Authenticator から移行できますか？</dt>
+        <dd>はい。Google Authenticator の「アカウントを移行」で表示される QR コードをスキャンするか、画像として貼り付けると、まとめて取り込めます。</dd>
+        <dt>オフラインでも使えますか？</dt>
+        <dd>はい。コードの生成は端末内で行われるため、一度開けばオフラインでも動作します。</dd>
+      </dl>
+    </div>
+    <div lang="en" class="about-en">
+      <p class="lead">A free two-factor authentication app for your browser</p>
+      <p>TOTP Authenticator generates time-based one-time passwords (TOTP, RFC 6238) and is compatible with Google Authenticator. Nothing to install: add it to your home screen as a PWA and it runs full screen and offline.</p>
+      <h2>Features</h2>
+      <ul>
+        <li><strong>Copy with one key press:</strong> press the 1–9 or 0 key shown next to each code to copy the 6-digit code.</li>
+        <li><strong>Four ways to add accounts:</strong> in-app camera QR scanner, setup key entry, pasting or dragging &amp; dropping a QR code image, an <code>otpauth://</code> URL or a setup key.</li>
+        <li><strong>Sorting:</strong> last used, most used or date added.</li>
+        <li><strong>Statistics and export:</strong> review setup-key and token usage history, export account names and secret keys.</li>
+        <li><strong>Optional cloud sync:</strong> sign in with Google to store your secret keys encrypted on Cloudflare and sync across devices.</li>
+      </ul>
+      <h2>FAQ</h2>
+      <dl>
+        <dt>Where are my secret keys stored?</dt>
+        <dd>By default only in this browser on your device; nothing is sent anywhere. Only when you sign in with Google are they stored, encrypted, on Cloudflare.</dd>
+        <dt>Can I migrate from Google Authenticator?</dt>
+        <dd>Yes. Scan or paste the QR code shown by “Transfer accounts” in Google Authenticator to import every account at once.</dd>
+        <dt>Does it work offline?</dt>
+        <dd>Yes. Codes are generated on your device, so the app keeps working offline after the first visit.</dd>
+      </dl>
+    </div>
+    <p class="about-links"><a href="https://github.com/GitHub30/fable52-totp" rel="noopener">GitHub</a> · <a href="llms.txt">llms.txt</a></p>
+  </section>
+</main>
+
+<div class="fab" id="fab">
+  <div class="fab-menu" id="fabMenu" role="menu" hidden>
+    <button class="fab-item" type="button" role="menuitem" data-action="paste"><span data-i18n="add.paste">クリップボードから貼り付け</span><span class="fab-mini"><svg><use href="#i-paste"/></svg></span></button>
+    <button class="fab-item" type="button" role="menuitem" data-action="scan"><span data-i18n="add.scan">QR コードをスキャン</span><span class="fab-mini"><svg><use href="#i-camera"/></svg></span></button>
+    <button class="fab-item" type="button" role="menuitem" data-action="key"><span data-i18n="add.key">セットアップキーを入力</span><span class="fab-mini"><svg><use href="#i-key"/></svg></span></button>
+  </div>
+  <button class="fab-btn" id="fabBtn" type="button" aria-label="アカウントを追加" data-i18n-attr="aria-label:add" aria-haspopup="menu" aria-expanded="false"><svg><use href="#i-plus"/></svg></button>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toastText"></span><button type="button" class="toast-action" id="toastAction" hidden></button></div>
+
+<div class="drop" id="drop" hidden aria-hidden="true">
+  <div class="drop-card"><svg><use href="#i-plus"/></svg><strong data-i18n="drop.title">ここにドロップして追加</strong><span data-i18n="drop.sub">QR コード画像・otpauth:// URL・セットアップキー</span></div>
+</div>
+
+<!-- Navigation drawer -->
+<dialog class="drawer" id="drawer" aria-labelledby="drawerTitle">
+  <div class="drawer-head"><img src="icons/icon.svg" alt="" width="36" height="36"><strong id="drawerTitle">TOTP Authenticator</strong></div>
+  <nav>
+    <button class="nav-item" type="button" data-nav="stats"><svg><use href="#i-stats"/></svg><span data-i18n="stats">統計</span></button>
+    <button class="nav-item" type="button" data-nav="settings"><svg><use href="#i-settings"/></svg><span data-i18n="settings">設定</span></button>
+  </nav>
+  <p class="drawer-sync" id="drawerSync"></p>
+</dialog>
+
+<!-- Enter setup key / edit -->
+<dialog class="sheet" id="keyDialog" aria-labelledby="keyTitle">
+  <form id="keyForm" novalidate autocomplete="off">
+    <header class="sheet-head">
+      <button class="icon-btn" type="button" data-close aria-label="戻る" data-i18n-attr="aria-label:back"><svg><use href="#i-back"/></svg></button>
+      <h2 id="keyTitle" data-i18n="add.title">アカウント情報の入力</h2>
+    </header>
+    <div class="sheet-body">
+      <div class="field" id="issuerField" hidden>
+        <label for="fIssuer" data-i18n="field.issuer">サービス名（任意）</label>
+        <input id="fIssuer" name="issuer" type="text" maxlength="120" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="fName" data-i18n="field.name">アカウント名</label>
+        <input id="fName" name="name" type="text" maxlength="120" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="fNameErr">
+        <p class="field-err" id="fNameErr" hidden></p>
+      </div>
+      <div class="field" id="keyField">
+        <label for="fKey" data-i18n="field.key">鍵</label>
+        <input id="fKey" name="key" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-describedby="fKeyErr fKeyHint">
+        <p class="field-err" id="fKeyErr" hidden></p>
+        <p class="field-hint" id="fKeyHint" data-i18n="key.hint">otpauth:// の URL を貼り付けることもできます</p>
+      </div>
+    </div>
+    <footer class="sheet-foot">
+      <button class="btn danger" type="button" id="deleteBtn" hidden data-i18n="delete">削除</button>
+      <button class="btn primary grow" type="submit" id="keySubmit" data-i18n="add.submit">追加</button>
+    </footer>
+  </form>
+</dialog>
+
+<!-- QR scanner -->
+<dialog class="sheet scan" id="scanDialog" aria-labelledby="scanTitle">
+  <header class="sheet-head">
+    <button class="icon-btn" type="button" data-close aria-label="戻る" data-i18n-attr="aria-label:back"><svg><use href="#i-back"/></svg></button>
+    <h2 id="scanTitle" data-i18n="scan.title">QR コードをスキャン</h2>
+  </header>
+  <div class="scan-view">
+    <video id="scanVideo" playsinline muted></video>
+    <div class="scan-frame" aria-hidden="true"></div>
+    <p class="scan-msg" id="scanMsg" role="status"></p>
+  </div>
+</dialog>
+
+<!-- Statistics -->
+<dialog class="sheet" id="statsDialog" aria-labelledby="statsTitle">
+  <header class="sheet-head">
+    <button class="icon-btn" type="button" data-close aria-label="戻る" data-i18n-attr="aria-label:back"><svg><use href="#i-back"/></svg></button>
+    <h2 id="statsTitle" data-i18n="stats">統計</h2>
+  </header>
+  <div class="sheet-body" id="statsBody"></div>
+</dialog>
+
+<!-- Settings -->
+<dialog class="sheet" id="settingsDialog" aria-labelledby="settingsTitle">
+  <header class="sheet-head">
+    <button class="icon-btn" type="button" data-close aria-label="戻る" data-i18n-attr="aria-label:back"><svg><use href="#i-back"/></svg></button>
+    <h2 id="settingsTitle" data-i18n="settings">設定</h2>
+  </header>
+  <div class="sheet-body">
+    <section class="set">
+      <h3 data-i18n="set.sync">クラウド同期</h3>
+      <p class="set-note" id="syncNote"></p>
+      <div id="gsiButton" class="gsi"></div>
+      <div class="set-row" id="syncActions" hidden>
+        <button class="btn" type="button" id="signOutBtn" data-i18n="set.signout">ログアウト</button>
+        <button class="btn danger" type="button" id="deleteCloudBtn" data-i18n="set.deleteCloud">クラウドのデータを削除</button>
+      </div>
+    </section>
+    <section class="set">
+      <h3 data-i18n="set.export">エクスポート</h3>
+      <p class="set-note" data-i18n="set.export.warn">エクスポートしたファイルにはシークレットキーがそのまま含まれます。安全な場所に保管してください。</p>
+      <div class="set-row">
+        <button class="btn" type="button" id="exportJsonBtn" data-i18n="set.export.json">JSON をダウンロード</button>
+        <button class="btn" type="button" id="exportUriBtn" data-i18n="set.export.uri">otpauth URL をダウンロード</button>
+        <button class="btn" type="button" id="exportCopyBtn" data-i18n="set.export.copy">コピー</button>
+      </div>
+      <button class="btn link" type="button" id="revealBtn" aria-expanded="false" aria-controls="exportTable" data-i18n="set.export.show">シークレットキーを表示</button>
+      <div class="export-table" id="exportTable" hidden></div>
+      <div class="set-row">
+        <button class="btn" type="button" id="importBtn" data-i18n="set.import">ファイルからインポート</button>
+        <input type="file" id="importFile" accept=".json,.txt,text/plain,application/json,image/*" hidden multiple>
+      </div>
+    </section>
+    <section class="set">
+      <h3 data-i18n="set.appearance">表示</h3>
+      <label class="set-field"><span data-i18n="set.theme">テーマ</span>
+        <select id="themeSel">
+          <option value="auto" data-i18n="theme.auto">端末の設定に合わせる</option>
+          <option value="light" data-i18n="theme.light">ライト</option>
+          <option value="dark" data-i18n="theme.dark">ダーク</option>
+        </select>
+      </label>
+      <label class="set-field"><span data-i18n="set.lang">言語</span>
+        <select id="langSel">
+          <option value="ja">日本語</option>
+          <option value="en">English</option>
+        </select>
+      </label>
+      <p class="set-note" data-i18n="set.shortcuts">キーボード: 1〜9・0 でコピー / 「/」で検索 / N でキー入力 / S でスキャン</p>
+    </section>
+    <section class="set">
+      <h3 data-i18n="set.data">データ</h3>
+      <div class="set-row">
+        <button class="btn" type="button" id="clearHistoryBtn" data-i18n="set.clearHistory">履歴を消去</button>
+        <button class="btn danger" type="button" id="wipeBtn" data-i18n="set.wipe">すべてのアカウントを削除</button>
+      </div>
+    </section>
+  </div>
+</dialog>
+
+<noscript><p class="noscript">このアプリを利用するには JavaScript を有効にしてください。 / Please enable JavaScript to use this app.</p></noscript>
+</body>
+</html>

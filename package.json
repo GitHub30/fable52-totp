@@ -1,0 +1,11 @@
+{
+  "name": "fable52-totp",
+  "private": true,
+  "type": "module",
+  "description": "Google Authenticator compatible TOTP web app (static PWA) with optional Cloudflare sync",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "serve": "python3 -m http.server 8080"
+  },
+  "license": "MIT"
+}

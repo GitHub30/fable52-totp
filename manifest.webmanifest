@@ -1,0 +1,26 @@
+{
+  "id": "/fable52-totp/",
+  "name": "TOTP Authenticator",
+  "short_name": "TOTP",
+  "description": "Google Authenticator 互換の 2 段階認証アプリ。QR スキャン・貼り付け・ドラッグ＆ドロップで追加、数字キーでコピー。",
+  "lang": "ja",
+  "dir": "ltr",
+  "start_url": "./?source=pwa",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#f8fafd",
+  "theme_color": "#0b57d0",
+  "categories": ["security", "utilities", "productivity"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "QR コードをスキャン", "short_name": "スキャン", "url": "./?action=scan", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "セットアップキーを入力", "short_name": "キー入力", "url": "./?action=key", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

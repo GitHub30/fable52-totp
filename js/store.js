@@ -1,0 +1,108 @@
+// Local persistence (localStorage) + pure merge logic shared with cloud sync.
+const K_VAULT = 'totp.vault.v1';
+const K_HISTORY = 'totp.history.v1';
+const K_PREFS = 'totp.prefs.v1';
+const K_SESSION = 'totp.session.v1';
+const HISTORY_MAX = 1000;
+const TOMBSTONE_TTL = 180 * 864e5;
+
+function read(key, fallback) {
+  try {
+    const v = JSON.parse(localStorage.getItem(key));
+    return v ?? fallback;
+  } catch { return fallback; }
+}
+function write(key, value) {
+  try {
+    if (value == null) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch { return false; }
+}
+
+export const uid = () => crypto.randomUUID();
+
+/** All records, including tombstones ({id, deletedAt, updatedAt}). */
+export function loadVault() {
+  const v = read(K_VAULT, []);
+  return Array.isArray(v) ? v.filter((a) => a && typeof a.id === 'string') : [];
+}
+export const saveVault = (list) => write(K_VAULT, list);
+export const live = (list) => list.filter((a) => !a.deletedAt);
+
+export const loadHistory = () => {
+  const h = read(K_HISTORY, []);
+  return Array.isArray(h) ? h : [];
+};
+export function logEvent(type, acc) {
+  const h = loadHistory();
+  h.push({ t: Date.now(), type, id: acc.id, label: label(acc) });
+  write(K_HISTORY, h.slice(-HISTORY_MAX));
+}
+export const clearHistory = () => write(K_HISTORY, null);
+
+export const loadPrefs = () => ({ sort: 'recent', theme: 'auto', lang: '', ...read(K_PREFS, {}) });
+export const savePrefs = (p) => write(K_PREFS, p);
+export const loadSession = () => read(K_SESSION, null);
+export const saveSession = (s) => write(K_SESSION, s);
+
+export const label = (a) => (a.issuer ? `${a.issuer}: ${a.name}` : a.name);
+
+export function newAccount(d, now = Date.now()) {
+  return { id: uid(), ...d, createdAt: now, updatedAt: now, lastUsedAt: 0, useCount: 0 };
+}
+export const tombstone = (a, now = Date.now()) => ({ id: a.id, deletedAt: now, updatedAt: now });
+
+const sameKey = (a) => `${a.secret}|${(a.issuer || '').toLowerCase()}|${(a.name || '').toLowerCase()}`;
+export const findDuplicate = (list, d) => live(list).find((a) => sameKey(a) === sameKey(d));
+
+export const SORTS = {
+  // A freshly added account counts as "just used": its first code is needed right away.
+  recent: (a, b) => Math.max(b.lastUsedAt || 0, b.createdAt) - Math.max(a.lastUsedAt || 0, a.createdAt) || (a.id < b.id ? -1 : 1),
+  frequent: (a, b) => (b.useCount || 0) - (a.useCount || 0) || (b.lastUsedAt || 0) - (a.lastUsedAt || 0) || a.createdAt - b.createdAt,
+  added: (a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1),
+};
+
+/**
+ * Last-writer-wins per record (by updatedAt), usage counters merged by max.
+ * Deterministic and commutative, so every device converges on the same vault.
+ */
+export function mergeVaults(a, b, now = Date.now()) {
+  const map = new Map();
+  for (const rec of [...a, ...b]) {
+    if (!rec || typeof rec.id !== 'string') continue;
+    const cur = map.get(rec.id);
+    if (!cur) { map.set(rec.id, { ...rec }); continue; }
+    const newer =
+      (rec.updatedAt || 0) > (cur.updatedAt || 0) ||
+      ((rec.updatedAt || 0) === (cur.updatedAt || 0) && !!rec.deletedAt && !cur.deletedAt)
+        ? rec : cur;
+    const m = { ...newer };
+    if (!m.deletedAt) {
+      m.lastUsedAt = Math.max(cur.lastUsedAt || 0, rec.lastUsedAt || 0);
+      m.useCount = Math.max(cur.useCount || 0, rec.useCount || 0);
+    }
+    map.set(rec.id, m);
+  }
+  // The same key added independently on two devices: keep the oldest record.
+  const seen = new Map();
+  const ordered = [...map.values()].sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0) || (x.id < y.id ? -1 : 1));
+  for (const rec of ordered) {
+    if (rec.deletedAt) continue;
+    const k = sameKey(rec);
+    const first = seen.get(k);
+    if (!first) { seen.set(k, rec); continue; }
+    first.lastUsedAt = Math.max(first.lastUsedAt || 0, rec.lastUsedAt || 0);
+    first.useCount = Math.max(first.useCount || 0, rec.useCount || 0);
+    // Deterministic tombstone time so both devices produce the identical record.
+    const at = Math.max(first.updatedAt || 0, rec.updatedAt || 0) + 1;
+    map.set(rec.id, { id: rec.id, deletedAt: at, updatedAt: at });
+  }
+  return [...map.values()]
+    .filter((r) => !r.deletedAt || now - r.deletedAt < TOMBSTONE_TTL)
+    .sort((x, y) => (x.id < y.id ? -1 : 1));
+}
+
+/** Stable serialisation for change detection. */
+export const canonical = (list) =>
+  JSON.stringify([...list].sort((x, y) => (x.id < y.id ? -1 : 1)).map((r) => Object.keys(r).sort().map((k) => [k, r[k]])));

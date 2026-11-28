@@ -1,0 +1,45 @@
+# TOTP Authenticator
+
+> A free, open-source, Google Authenticator compatible two-factor authentication (2FA) web app that generates RFC 6238 time-based one-time passwords (TOTP) entirely in the browser. Installable as a full-screen, offline-capable PWA. UI languages: Japanese and English.
+
+## Links
+
+- [TOTP Authenticator (web app)](https://github30.github.io/fable52-totp/): the app itself; open it to generate codes
+- [Source code](https://github.com/GitHub30/fable52-totp): MIT-licensed source, including the Cloudflare Worker used for sync
+- [README](https://github.com/GitHub30/fable52-totp#readme): features, architecture, security model and self-hosting
+- [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238): the TOTP algorithm the app implements
+- [Key URI format](https://github.com/google/google-authenticator/wiki/Key-Uri-Format): the `otpauth://` URL format accepted by the app
+
+## What it does
+
+- Generates 6–8 digit TOTP codes (SHA-1, SHA-256, SHA-512; default 30-second period) compatible with Google Authenticator, Microsoft Authenticator, Authy and any RFC 6238 service.
+- One shared linear progress bar at the top of the screen shows the time left in the current 30-second window.
+- Copy a code by clicking it or by pressing the number key (1–9, 0) shown at the right edge of its row.
+- Sort accounts by last used (default), most used, or date added. Search with "/".
+
+## Ways to add an account
+
+1. Scan a QR code with the in-app camera.
+2. Enter a setup key (Base32) and an account name.
+3. Paste (Ctrl+V / Cmd+V) a QR code image, an `otpauth://` URL, or a setup key anywhere on the page.
+4. Drag and drop a QR code image, an `otpauth://` URL, or a setup key onto the page.
+
+Google Authenticator "Transfer accounts" QR codes (`otpauth-migration://`) are imported in bulk.
+
+## Data and privacy
+
+- By default secret keys are stored only in the browser's local storage on the user's device.
+- Optional: signing in with Google (One Tap) syncs the vault to a Cloudflare Worker + D1 database, encrypted at rest with AES-256-GCM. Users can delete the cloud copy from Settings.
+- Settings → Export downloads account names and secret keys as JSON or as a list of `otpauth://` URLs.
+- Statistics shows setup-key history and token usage history (kept on the device only).
+
+## Not supported
+
+- Counter-based HOTP keys.
+- Push-based approval or passkeys.
+
+## FAQ
+
+- Is it free? Yes, free and open source.
+- Does it work offline? Yes, after the first visit; codes are computed on the device.
+- Can I migrate from Google Authenticator? Yes, scan or paste the export QR code.
