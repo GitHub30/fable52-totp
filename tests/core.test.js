@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { base32Decode, base32Encode, hotp, isValidKey, normalizeSecret, totp } from '../js/totp.js';
 import { parseInput, parseMigration, parseOtpauth, toOtpauth } from '../js/parse.js';
-import { canonical, mergeVaults, SORTS } from '../js/store.js';
+import { canonical, mergeVaults, SORTS, tombstone } from '../js/store.js';
 
 const enc = (s) => base32Encode(new TextEncoder().encode(s));
 
@@ -65,6 +65,9 @@ test('parseInput: bare keys, lists, export JSON, junk', () => {
   const j = parseInput(JSON.stringify({ accounts: [{ name: 'x', secret: 'JBSWY3DPEHPK3PXP' }, { name: 'bad' }] }));
   assert.equal(j.accounts.length, 1);
   assert.equal(j.invalid, 1);
+  // Our own JSON export round-trips names containing ":" unchanged; oversized keys are refused.
+  assert.deepEqual(parseInput(JSON.stringify({ accounts: [{ name: 'user:x', issuer: '', secret: 'JBSWY3DPEHPK3PXP' }] })).accounts[0].name, 'user:x');
+  assert.equal(parseInput('otpauth://totp/x?secret=' + 'A'.repeat(257)).invalid, 1);
   // Markup in names is kept as inert text and control characters are stripped.
   assert.equal(parseInput('otpauth://totp/%3Cimg%20src=x%20onerror=alert(1)%3E%00?secret=JBSWY3DPEHPK3PXP').accounts[0].name, '<img src=x onerror=alert(1)>');
 });
@@ -83,6 +86,12 @@ test('Google Authenticator migration payload', () => {
   assert.deepEqual(r.accounts, [{ name: 'alice', issuer: 'Example', secret: base32Encode(Uint8Array.from(secret)), algo: 'SHA1', digits: 6, period: 30 }]);
   assert.equal(parseInput(url).accounts.length, 1);
   assert.throws(() => parseMigration('otpauth-migration://offline?data=%%%'));
+  // One corrupt entry must not discard the others; MD5 entries are rejected, not mislabelled as SHA1.
+  const md5 = [...field(1, secret), ...field(2, str('md5')), 0x20, 4, 0x30, 2];
+  const broken = [0x0f, 0x01];
+  const mixed = parseMigration('otpauth-migration://offline?data=' + encodeURIComponent(Buffer.from([...field(1, p1), ...field(1, broken), ...field(1, md5)]).toString('base64')));
+  assert.equal(mixed.accounts.length, 1);
+  assert.equal(mixed.invalid, 2);
 });
 
 test('vault merge is commutative, idempotent and honours tombstones', () => {
@@ -107,7 +116,15 @@ test('vault merge is commutative, idempotent and honours tombstones', () => {
   assert.equal(d1.filter((r) => !r.deletedAt).length, 1);
   assert.equal(d1.find((r) => r.id === 'a').useCount, 9);
   // Old tombstones are eventually dropped.
-  assert.equal(mergeVaults([Bdead], [], 50 + 181 * 864e5).length, 0);
+  assert.equal(mergeVaults([Bdead], [], 50 + 181 * 864e5).length, 1);
+  assert.equal(mergeVaults([Bdead], [], 50 + 6 * 365 * 864e5).length, 0);
+  // A delete always beats the record it replaces, even if this device's clock is behind.
+  const future = { ...A, updatedAt: 9_000_000 };
+  const dead = tombstone(future, 5_000);
+  assert.ok(mergeVaults([future], [dead], now).find((r) => r.id === 'a').deletedAt);
+  // Equal timestamps with different content still converge regardless of order.
+  const x = { ...A, name: 'x' }, y = { ...A, name: 'y' };
+  assert.equal(canonical(mergeVaults([x], [y], now)), canonical(mergeVaults([y], [x], now)));
 });
 
 test('sort orders', () => {

@@ -4,17 +4,20 @@ import { base32Encode, isBase32, isValidKey, normalizeSecret } from './totp.js';
 
 const ALGOS = ['SHA1', 'SHA256', 'SHA512'];
 const MAX_NAME = 120;
+const MAX_SECRET = 256; // Base32 chars (160 bytes); the sync API rejects anything longer than 1024
+const MAX_IMPORT = 500;
 
 function clean(s) {
   // Strip control characters; names are rendered as text only, but keep them tidy.
   return String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, MAX_NAME);
 }
 
-function splitLabel(label, issuer) {
+function splitLabel(label, issuer, split) {
   let name = clean(label);
   let iss = clean(issuer);
   const i = name.indexOf(':');
-  if (i > 0) {
+  if (split && iss && name.toLowerCase().startsWith(iss.toLowerCase() + ':')) name = name.slice(iss.length + 1).trim();
+  else if (split && !iss && i > 0) {
     const prefix = name.slice(0, i).trim();
     const rest = name.slice(i + 1).trim();
     if (!iss) iss = prefix;
@@ -30,12 +33,14 @@ function intIn(v, def, min, max) {
   return n;
 }
 
-export function draft(d) {
+/** @param split parse "Issuer:account" labels (otpauth URLs); off for our own lossless JSON export. */
+export function draft(d, split = true) {
+  if (!d || typeof d !== 'object') throw new Error('invalid-url');
   const secret = normalizeSecret(d.secret);
-  if (!isBase32(secret)) throw new Error('invalid-key');
+  if (!isBase32(secret) || secret.length > MAX_SECRET) throw new Error('invalid-key');
   const algo = String(d.algo || 'SHA1').toUpperCase().replace('-', '');
   if (!ALGOS.includes(algo)) throw new Error('invalid-url');
-  const { name, issuer } = splitLabel(d.name, d.issuer);
+  const { name, issuer } = splitLabel(d.name, d.issuer, split);
   return {
     name: name || issuer || 'Account',
     issuer: name ? issuer : '',
@@ -121,10 +126,12 @@ export function parseMigration(text) {
   const out = { accounts: [], hotp: 0, invalid: 0 };
   for (const [no, val] of readProto(data)) {
     if (no !== 1 || !(val instanceof Uint8Array)) continue;
-    const o = {};
-    for (const [f, v] of readProto(val)) o[f] = v;
-    if (o[6] === 1) { out.hotp++; continue; }
     try {
+      const o = {};
+      for (const [f, v] of readProto(val)) o[f] = v;
+      if (o[6] === 1) { out.hotp++; continue; }
+      // Unknown algorithms (e.g. MD5) or digit counts would silently produce wrong codes.
+      if (![undefined, 0, 1, 2, 3].includes(o[4]) || ![undefined, 0, 1, 2].includes(o[5])) throw 0;
       if (!(o[1] instanceof Uint8Array) || !o[1].length) throw 0;
       out.accounts.push(draft({
         secret: base32Encode(o[1]),
@@ -153,7 +160,10 @@ export function parseInput(raw) {
       const list = Array.isArray(j) ? j : j.accounts;
       if (Array.isArray(list)) {
         for (const a of list) {
-          try { out.accounts.push(draft(a)); } catch { out.invalid++; }
+          try {
+            if (out.accounts.length >= MAX_IMPORT) throw 0;
+            out.accounts.push(draft(a, false));
+          } catch { out.invalid++; }
         }
         return out;
       }
@@ -177,6 +187,10 @@ export function parseInput(raw) {
     } catch (e) {
       if (e.message === 'hotp') out.hotp++; else out.invalid++;
     }
+  }
+  if (out.accounts.length > MAX_IMPORT) {
+    out.invalid += out.accounts.length - MAX_IMPORT;
+    out.accounts.length = MAX_IMPORT;
   }
   if (!out.accounts.length && !out.hotp && !out.invalid && rest.length) {
     const joined = rest.join('');

@@ -6,7 +6,7 @@ import {
 } from './store.js';
 import { applyLang, lang, pickLang, t } from './i18n.js';
 import {
-  deleteCloudData, getSession, getState, onSyncChange, promptOneTap, renderSignInButton,
+  deleteCloudData, getSession, getState, onSyncChange, promptOneTap, reloadSession, renderSignInButton,
   scheduleSync, setVaultListener, signOut, syncEnabled, syncNow,
 } from './sync.js';
 
@@ -660,6 +660,7 @@ onSyncChange(renderSyncUi);
 setVaultListener(() => { vault = loadVault(); render(); });
 document.addEventListener('totp:signedin', () => toast(t('signin.ok')));
 document.addEventListener('totp:signin-failed', () => toast(t('signin.failed')));
+document.addEventListener('totp:sync-rejected', () => toast(t('sync.rejected'), { duration: 6000 }));
 
 // ---------- Lifecycle ----------
 function refresh() {
@@ -672,7 +673,10 @@ document.addEventListener('visibilitychange', () => {
   syncBar();
   syncNow();
 });
-addEventListener('storage', (e) => { if (!e.key || e.key.startsWith('totp.vault')) refresh(); });
+addEventListener('storage', (e) => {
+  if (!e.key || e.key.startsWith('totp.vault')) refresh();
+  if (!e.key || e.key.startsWith('totp.session')) reloadSession();
+});
 addEventListener('online', () => syncNow());
 addEventListener('pageshow', (e) => { if (e.persisted) { refresh(); syncBar(); } });
 

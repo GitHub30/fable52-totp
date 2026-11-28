@@ -102,6 +102,8 @@ const ja = {
   'signin.failed': 'ログインに失敗しました',
   'signin.ok': 'ログインしました。同期を開始します',
   signedout: 'ログアウトしました',
+  'signin.other': 'この端末のアカウントは、別の Google アカウントと同期されていました。今回ログインしたアカウントに統合しますか？（キャンセルするとログインしません）',
+  'sync.rejected': '同期できないデータがあります（キーが長すぎる、または件数が多すぎます）',
   'sync.off': '未ログイン（この端末のみに保存）',
   'sync.ok': '同期済み',
   'sync.syncing': '同期中…',
@@ -214,6 +216,8 @@ const en = {
   'signin.failed': 'Sign-in failed',
   'signin.ok': 'Signed in. Syncing…',
   signedout: 'Signed out',
+  'signin.other': 'The accounts on this device were synced with a different Google account. Merge them into the account you just signed in with? (Cancel to stay signed out)',
+  'sync.rejected': 'Some data cannot be synced (a key is too long, or there are too many accounts)',
   'sync.off': 'Not signed in (stored on this device only)',
   'sync.ok': 'Synced',
   'sync.syncing': 'Syncing…',
@@ -233,7 +237,8 @@ export function pickLang(pref) {
 
 export function t(key, vars) {
   let s = dict[lang][key] ?? ja[key] ?? key;
-  if (vars) for (const k in vars) s = s.replaceAll(`{${k}}`, vars[k]);
+  // Function replacement: "$&" etc. inside an account name must stay literal.
+  if (vars) for (const k in vars) s = s.replaceAll(`{${k}}`, () => String(vars[k]));
   return s;
 }
 

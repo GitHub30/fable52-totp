@@ -5,19 +5,23 @@ import worker from '../worker/src/index.js';
 // --- Minimal in-memory D1 for the four statements the worker uses ---
 function fakeDB() {
   const rows = new Map();
+  const gens = new Map();
   return {
     rows,
     prepare(sql) {
       let args = [];
+      const users = sql.includes(' users');
       const stmt = {
         bind: (...a) => { args = a; return stmt; },
         async first() {
+          if (users) return gens.has(args[0]) ? { gen: gens.get(args[0]) } : null;
           const r = rows.get(args[0]);
           return r ? { ...r } : null;
         },
         async run() {
           let changes = 0;
-          if (sql.startsWith('INSERT')) {
+          if (users) { gens.set(args[0], (gens.get(args[0]) || 0) + 1); changes = 1; }
+          else if (sql.startsWith('INSERT')) {
             if (!rows.has(args[0])) { rows.set(args[0], { version: 1, data: args[1] }); changes = 1; }
           } else if (sql.startsWith('UPDATE')) {
             const [data, , sub, version] = args;
@@ -72,6 +76,19 @@ test('auth rejects forged, expired and wrong-audience tokens', async () => {
   assert.equal((await call(e, '/auth', { method: 'POST', body: { credential: none } })).status, 401);
 });
 
+test('malformed input is a 4xx, missing secrets fail closed', async () => {
+  const e = env();
+  const raw = (body) => worker.fetch(new Request('https://api.example/auth', { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json' }, body }), e);
+  assert.equal((await raw('null')).status, 400);
+  assert.equal((await raw('[1]')).status, 400);
+  assert.equal((await raw('{')).status, 400);
+  assert.equal((await raw(JSON.stringify({ credential: 'bnVsbA.bnVsbA.!!!' }))).status, 401);
+  assert.equal((await raw(JSON.stringify({ credential: 'bnVsbA.bnVsbA.AAAA' }))).status, 401);
+  assert.equal((await raw(JSON.stringify({ pad: 'x'.repeat(600 * 1024) }))).status, 413);
+  assert.equal((await call({ ...env(), VAULT_KEY: '' }, '/auth', { method: 'POST', body: { credential: await idToken(good()) } })).status, 503);
+  assert.equal((await call({ ...env(), SESSION_SECRET: undefined }, '/vault')).status, 503);
+});
+
 test('origin allow-list and unauthenticated access', async () => {
   const e = env();
   assert.equal((await call(e, '/vault', { origin: 'https://evil.example' })).status, 403);
@@ -104,12 +121,26 @@ test('vault round trip, encryption at rest, optimistic concurrency, isolation', 
   // Validation
   assert.equal((await call(e, '/vault', { method: 'PUT', token: t1, body: { version: 2, data: { accounts: [{ id: 'x', name: 'n', secret: 'not base32!' }] } } })).status, 400);
   assert.equal((await call(e, '/vault', { method: 'PUT', token: t1, body: { version: 2, data: 'nope' } })).status, 400);
+  for (const bad of [{ digits: 5e8 }, { period: 1e-300 }, { secret: 'A'.repeat(1025) }, { useCount: -1 }, { algo: 'MD5' }]) {
+    assert.equal((await call(e, '/vault', { method: 'PUT', token: t1, body: { version: 2, data: { accounts: [{ ...acc, ...bad }] } } })).status, 400, JSON.stringify(bad));
+  }
+  assert.equal((await call(e, '/vault', { method: 'PUT', token: t1, body: { version: 2, data: { accounts: [acc, acc] } } })).status, 400);
+  // Unknown fields are dropped rather than stored.
+  assert.equal((await call(e, '/vault', { method: 'PUT', token: t1, body: { version: 2, data: { accounts: [{ ...acc, evil: { nested: 1 } }] } } })).status, 200);
+  assert.deepEqual((await (await call(e, '/vault', { token: t1 })).json()).data, { accounts: [acc] });
   // Tampered session token
   const [p, s] = t1.split('.');
   const forged = b64u(JSON.stringify({ sub: 'user-2', exp: now() + 999 })) + '.' + s;
   assert.equal((await call(e, '/vault', { token: forged })).status, 401);
   assert.equal((await call(e, '/vault', { token: p + '.' + s.slice(0, -2) + 'AA' })).status, 401);
-  // Delete
+  // Delete revokes every existing session, so another device cannot silently re-upload.
+  const t1b = await login('user-1');
   assert.equal((await call(e, '/vault', { method: 'DELETE', token: t1 })).status, 200);
-  assert.deepEqual(await (await call(e, '/vault', { token: t1 })).json(), { version: 0, data: null });
+  assert.equal((await call(e, '/vault', { token: t1 })).status, 401);
+  assert.equal((await call(e, '/vault', { method: 'PUT', token: t1b, body: { version: 0, data: { accounts: [acc] } } })).status, 401);
+  const t1c = await login('user-1');
+  assert.deepEqual(await (await call(e, '/vault', { token: t1c })).json(), { version: 0, data: null });
+  // Sign-out revokes too.
+  assert.equal((await call(e, '/signout', { method: 'POST', token: t1c })).status, 200);
+  assert.equal((await call(e, '/vault', { token: t1c })).status, 401);
 });

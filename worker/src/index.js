@@ -1,8 +1,9 @@
 // TOTP vault sync API (Cloudflare Worker + D1).
-//   POST   /auth   {credential: <Google ID token>} -> {token, exp, email, name, picture}
+//   POST   /auth   {credential: <Google ID token>} -> {token, exp, sub, email, name}
 //   GET    /vault  -> {version, data}
 //   PUT    /vault  {version, data} -> {version} | 409 {version}
-//   DELETE /vault
+//   DELETE /vault  (also revokes every session of the account)
+//   POST   /signout (revokes every session of the account)
 // Vaults are encrypted at rest with AES-256-GCM using a per-user key derived
 // (HKDF) from the VAULT_KEY secret, so a D1 dump alone reveals nothing.
 const SESSION_TTL = 30 * 86400;
@@ -55,14 +56,16 @@ function json(body, status, origin) {
 }
 
 // ---------- Google ID token ----------
-let jwks = { keys: [], exp: 0 };
+let jwks = { keys: [], exp: 0, fetched: 0 };
 async function googleKey(kid) {
   const now = Date.now();
-  if (now > jwks.exp || !jwks.keys.some((k) => k.kid === kid)) {
+  // Unknown key ids trigger at most one refetch a minute (they are attacker-controlled input).
+  if (now > jwks.exp || (!jwks.keys.some((k) => k.kid === kid) && now - jwks.fetched > 60_000)) {
+    jwks.fetched = now;
     const res = await fetch('https://www.googleapis.com/oauth2/v3/certs');
     if (!res.ok) throw new HttpError(503, 'jwks unavailable');
     const maxAge = Number(/max-age=(\d+)/.exec(res.headers.get('cache-control') || '')?.[1] || 3600);
-    jwks = { keys: (await res.json()).keys || [], exp: now + Math.min(maxAge, 86400) * 1000 };
+    jwks = { keys: (await res.json()).keys || [], exp: now + Math.min(maxAge, 86400) * 1000, fetched: now };
   }
   const jwk = jwks.keys.find((k) => k.kid === kid);
   if (!jwk) throw new HttpError(401, 'unknown key');
@@ -73,14 +76,16 @@ async function verifyGoogleToken(token, env) {
   if (!env.GOOGLE_CLIENT_ID) throw new HttpError(503, 'sign-in is not configured');
   const parts = String(token || '').split('.');
   if (parts.length !== 3 || token.length > 8192) throw new HttpError(401, 'bad token');
-  let header, claims;
+  let header, claims, sig;
   try {
     header = JSON.parse(dec.decode(unb64u(parts[0])));
     claims = JSON.parse(dec.decode(unb64u(parts[1])));
+    sig = unb64u(parts[2]);
   } catch { throw new HttpError(401, 'bad token'); }
+  if (!header || !claims || typeof header !== 'object' || typeof claims !== 'object') throw new HttpError(401, 'bad token');
   if (header.alg !== 'RS256' || typeof header.kid !== 'string') throw new HttpError(401, 'bad token');
   const key = await googleKey(header.kid);
-  const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, unb64u(parts[2]), enc.encode(parts[0] + '.' + parts[1]));
+  const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, sig, enc.encode(parts[0] + '.' + parts[1]));
   const now = Date.now() / 1000;
   if (
     !ok ||
@@ -97,9 +102,17 @@ async function verifyGoogleToken(token, env) {
 const hmacKey = (env) =>
   crypto.subtle.importKey('raw', enc.encode(env.SESSION_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
 
+// Sessions carry the account's "generation"; bumping it (sign-out, cloud deletion)
+// revokes every token issued before.
+async function generation(sub, env) {
+  return (await env.DB.prepare('SELECT gen FROM users WHERE sub = ?').bind(sub).first())?.gen ?? 0;
+}
+const bumpGeneration = (sub, env) =>
+  env.DB.prepare('INSERT INTO users (sub, gen) VALUES (?, 1) ON CONFLICT(sub) DO UPDATE SET gen = gen + 1').bind(sub).run();
+
 async function issueSession(sub, env) {
   const exp = Math.floor(Date.now() / 1000) + SESSION_TTL;
-  const payload = b64u(enc.encode(JSON.stringify({ sub, exp })));
+  const payload = b64u(enc.encode(JSON.stringify({ sub, exp, gen: await generation(sub, env) })));
   const sig = await crypto.subtle.sign('HMAC', await hmacKey(env), enc.encode(payload));
   return { token: payload + '.' + b64u(sig), exp };
 }
@@ -113,6 +126,7 @@ async function requireSession(req, env) {
     claims = JSON.parse(dec.decode(unb64u(m[1])));
   } catch { ok = false; }
   if (!ok || typeof claims?.sub !== 'string' || !(claims.exp > Date.now() / 1000)) throw new HttpError(401, 'unauthorized');
+  if (claims.gen !== (await generation(claims.sub, env))) throw new HttpError(401, 'unauthorized');
   return claims.sub;
 }
 
@@ -139,22 +153,58 @@ async function open(sub, sealed, env) {
 async function readJson(req) {
   if (!(req.headers.get('content-type') || '').toLowerCase().startsWith('application/json')) throw new HttpError(415, 'json required');
   if (Number(req.headers.get('content-length') || 0) > MAX_BODY) throw new HttpError(413, 'too large');
-  const text = await req.text();
-  if (text.length > MAX_BODY) throw new HttpError(413, 'too large');
-  try { return JSON.parse(text); } catch { throw new HttpError(400, 'bad json'); }
+  // Stream with a byte cap: content-length is absent on chunked uploads.
+  const chunks = [];
+  let size = 0;
+  if (req.body) {
+    const reader = req.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_BODY) {
+        await reader.cancel();
+        throw new HttpError(413, 'too large');
+      }
+      chunks.push(value);
+    }
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) { bytes.set(c, at); at += c.byteLength; }
+  let body;
+  try { body = JSON.parse(dec.decode(bytes)); } catch { throw new HttpError(400, 'bad json'); }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'bad json');
+  return body;
 }
 
 const STR = (v, max) => typeof v === 'string' && v.length <= max;
-const NUM = (v) => v === undefined || (typeof v === 'number' && Number.isFinite(v) && v >= 0);
-function validVault(data) {
-  if (!data || typeof data !== 'object' || !Array.isArray(data.accounts) || data.accounts.length > 2000) return false;
-  return data.accounts.every((a) => {
-    if (!a || typeof a !== 'object' || !STR(a.id, 64) || !a.id) return false;
-    if (![a.createdAt, a.updatedAt, a.deletedAt, a.lastUsedAt, a.useCount, a.digits, a.period].every(NUM)) return false;
-    if (a.deletedAt) return true;
-    return STR(a.name, 200) && (a.issuer === undefined || STR(a.issuer, 200)) && STR(a.secret, 1024) && /^[A-Z2-7]+$/.test(a.secret) &&
-      (a.algo === undefined || ['SHA1', 'SHA256', 'SHA512'].includes(a.algo));
-  });
+const TIME = (v) => Number.isInteger(v) && v >= 0 && v <= 1e14;
+const INT = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
+
+/** Validates the vault and rebuilds it from known fields only. Returns null when invalid. */
+function cleanVault(data) {
+  if (!data || typeof data !== 'object' || !Array.isArray(data.accounts) || data.accounts.length > 2000) return null;
+  const ids = new Set();
+  const out = [];
+  for (const a of data.accounts) {
+    if (!a || typeof a !== 'object' || !STR(a.id, 64) || !a.id || ids.has(a.id) || !TIME(a.updatedAt)) return null;
+    ids.add(a.id);
+    if (a.deletedAt) {
+      if (!TIME(a.deletedAt)) return null;
+      out.push({ id: a.id, deletedAt: a.deletedAt, updatedAt: a.updatedAt });
+      continue;
+    }
+    const algo = a.algo ?? 'SHA1', digits = a.digits ?? 6, period = a.period ?? 30;
+    const issuer = a.issuer ?? '', lastUsedAt = a.lastUsedAt ?? 0, useCount = a.useCount ?? 0;
+    if (
+      !STR(a.name, 200) || !STR(issuer, 200) || !STR(a.secret, 1024) || !/^[A-Z2-7]+$/.test(a.secret) ||
+      !['SHA1', 'SHA256', 'SHA512'].includes(algo) || !INT(digits, 6, 8) || !INT(period, 1, 3600) ||
+      !TIME(a.createdAt) || !TIME(lastUsedAt) || !INT(useCount, 0, 1e9)
+    ) return null;
+    out.push({ id: a.id, name: a.name, issuer, secret: a.secret, algo, digits, period, createdAt: a.createdAt, updatedAt: a.updatedAt, lastUsedAt, useCount });
+  }
+  return { accounts: out };
 }
 
 // ---------- Routes ----------
@@ -166,12 +216,19 @@ async function handle(req, env, origin) {
   // Browsers must come from an allowed origin. (Bearer tokens, not cookies, are
   // used for auth, so this is defence in depth rather than CSRF protection.)
   if (!origin) throw new HttpError(403, 'origin not allowed');
+  // Fail closed when the deployment is missing its secrets (an empty key would still "encrypt").
+  if (!(env.SESSION_SECRET?.length >= 32) || !(env.VAULT_KEY?.length >= 32)) throw new HttpError(503, 'server is not configured');
 
   if (pathname === '/auth' && req.method === 'POST') {
     const body = await readJson(req);
     const claims = await verifyGoogleToken(body.credential, env);
     const s = await issueSession(claims.sub, env);
-    return json({ ...s, email: claims.email || '', name: claims.name || '', picture: claims.picture || '' }, 200, origin);
+    return json({ ...s, sub: claims.sub, email: String(claims.email || ''), name: String(claims.name || '') }, 200, origin);
+  }
+
+  if (pathname === '/signout' && req.method === 'POST') {
+    await bumpGeneration(await requireSession(req, env), env);
+    return json({ ok: true }, 200, origin);
   }
 
   if (pathname === '/vault') {
@@ -183,8 +240,10 @@ async function handle(req, env, origin) {
     }
     if (req.method === 'PUT') {
       const body = await readJson(req);
-      if (!Number.isInteger(body.version) || body.version < 0 || !validVault(body.data)) throw new HttpError(400, 'bad vault');
-      const sealed = await seal(sub, { accounts: body.data.accounts }, env);
+      const vault = cleanVault(body.data);
+      if (!Number.isInteger(body.version) || body.version < 0 || !vault) throw new HttpError(400, 'bad vault');
+      const sealed = await seal(sub, vault, env);
+      if (sealed.length > 1_500_000) throw new HttpError(413, 'too large');
       const now = Date.now();
       // Optimistic concurrency: the write only lands if the client saw the latest version.
       const res = body.version === 0
@@ -197,6 +256,8 @@ async function handle(req, env, origin) {
       return json({ version: body.version + 1 }, 200, origin);
     }
     if (req.method === 'DELETE') {
+      // Revoke first: other signed-in devices must not silently re-upload the vault.
+      await bumpGeneration(sub, env);
       await env.DB.prepare('DELETE FROM vaults WHERE sub = ?').bind(sub).run();
       return json({ ok: true }, 200, origin);
     }

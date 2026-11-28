@@ -4,10 +4,11 @@ Cloudflare Worker + D1 that stores each signed-in user's vault, encrypted at res
 
 | Route | Description |
 |---|---|
-| `POST /auth` | `{credential}` (Google ID token) → `{token, exp, email, name, picture}` |
+| `POST /auth` | `{credential}` (Google ID token) → `{token, exp, sub, email, name}` |
+| `POST /signout` | revoke every session of the account |
 | `GET /vault` | → `{version, data}` |
 | `PUT /vault` | `{version, data}` → `{version}`, or `409` when `version` is stale |
-| `DELETE /vault` | delete the user's cloud copy |
+| `DELETE /vault` | delete the user's cloud copy and revoke every session |
 
 ## Deploy
 

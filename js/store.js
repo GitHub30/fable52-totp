@@ -4,7 +4,10 @@ const K_HISTORY = 'totp.history.v1';
 const K_PREFS = 'totp.prefs.v1';
 const K_SESSION = 'totp.session.v1';
 const HISTORY_MAX = 1000;
-const TOMBSTONE_TTL = 180 * 864e5;
+const K_OWNER = 'totp.owner.v1';
+const K_NOAUTO = 'totp.noauto.v1';
+// Tombstones are tiny; keep them for years so a long-offline device cannot resurrect a deleted account.
+const TOMBSTONE_TTL = 5 * 365 * 864e5;
 
 function read(key, fallback) {
   try {
@@ -45,13 +48,22 @@ export const loadPrefs = () => ({ sort: 'recent', theme: 'auto', lang: '', ...re
 export const savePrefs = (p) => write(K_PREFS, p);
 export const loadSession = () => read(K_SESSION, null);
 export const saveSession = (s) => write(K_SESSION, s);
+/** Google subject id of the account this device's vault was last synced with. */
+export const loadOwner = () => read(K_OWNER, null);
+export const saveOwner = (sub) => write(K_OWNER, sub);
+export const loadNoAuto = () => !!read(K_NOAUTO, false);
+export const saveNoAuto = (v) => write(K_NOAUTO, v ? true : null);
 
 export const label = (a) => (a.issuer ? `${a.issuer}: ${a.name}` : a.name);
 
 export function newAccount(d, now = Date.now()) {
   return { id: uid(), ...d, createdAt: now, updatedAt: now, lastUsedAt: 0, useCount: 0 };
 }
-export const tombstone = (a, now = Date.now()) => ({ id: a.id, deletedAt: now, updatedAt: now });
+/** Always newer than the record it replaces, even when this device's clock is behind. */
+export function tombstone(a, now = Date.now()) {
+  const at = Math.max(now, (a.updatedAt || 0) + 1);
+  return { id: a.id, deletedAt: at, updatedAt: at };
+}
 
 const sameKey = (a) => `${a.secret}|${(a.issuer || '').toLowerCase()}|${(a.name || '').toLowerCase()}`;
 export const findDuplicate = (list, d) => live(list).find((a) => sameKey(a) === sameKey(d));
@@ -73,10 +85,12 @@ export function mergeVaults(a, b, now = Date.now()) {
     if (!rec || typeof rec.id !== 'string') continue;
     const cur = map.get(rec.id);
     if (!cur) { map.set(rec.id, { ...rec }); continue; }
-    const newer =
-      (rec.updatedAt || 0) > (cur.updatedAt || 0) ||
-      ((rec.updatedAt || 0) === (cur.updatedAt || 0) && !!rec.deletedAt && !cur.deletedAt)
-        ? rec : cur;
+    const dt = (rec.updatedAt || 0) - (cur.updatedAt || 0);
+    // Ties: deletion wins, then a content comparison so the result never depends on argument order.
+    const recWins = dt !== 0 ? dt > 0
+      : !!rec.deletedAt !== !!cur.deletedAt ? !!rec.deletedAt
+      : JSON.stringify(sortKeys(rec)) > JSON.stringify(sortKeys(cur));
+    const newer = recWins ? rec : cur;
     const m = { ...newer };
     if (!m.deletedAt) {
       m.lastUsedAt = Math.max(cur.lastUsedAt || 0, rec.lastUsedAt || 0);
@@ -102,6 +116,8 @@ export function mergeVaults(a, b, now = Date.now()) {
     .filter((r) => !r.deletedAt || now - r.deletedAt < TOMBSTONE_TTL)
     .sort((x, y) => (x.id < y.id ? -1 : 1));
 }
+
+const sortKeys = (r) => Object.keys(r).sort().map((k) => [k, r[k]]);
 
 /** Stable serialisation for change detection. */
 export const canonical = (list) =>

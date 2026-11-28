@@ -76,6 +76,8 @@ export async function hotp(secret, counter, digits = 6, algo = 'SHA1') {
 }
 
 export function totp(acc, nowMs = Date.now()) {
-  const period = acc.period || 30;
-  return hotp(acc.secret, Math.floor(nowMs / 1000 / period), acc.digits || 6, acc.algo || 'SHA1');
+  // Clamp: synced or imported records are untrusted input.
+  const period = acc.period >= 1 && acc.period <= 3600 ? acc.period : 30;
+  const digits = acc.digits >= 6 && acc.digits <= 8 ? Math.floor(acc.digits) : 6;
+  return hotp(acc.secret, Math.floor(nowMs / 1000 / period), digits, acc.algo || 'SHA1');
 }

@@ -1,11 +1,12 @@
 // Google One Tap sign-in + vault sync against the Cloudflare Worker.
 import { CONFIG } from './config.js';
-import { canonical, loadSession, loadVault, mergeVaults, saveSession, saveVault } from './store.js';
+import { canonical, live, loadNoAuto, loadOwner, loadSession, loadVault, mergeVaults, saveNoAuto, saveOwner, saveSession, saveVault } from './store.js';
+import { t } from './i18n.js';
 
 export const syncEnabled = !!(CONFIG.googleClientId && CONFIG.syncUrl);
 
-let session = loadSession();
-if (session && session.exp * 1000 < Date.now()) session = null;
+const valid = (s) => (s && typeof s.token === 'string' && s.exp * 1000 > Date.now() ? s : null);
+let session = valid(loadSession());
 let state = 'idle'; // idle | syncing | ok | error | offline
 const listeners = new Set();
 let onVaultChanged = () => {};
@@ -31,9 +32,11 @@ async function api(path, opts = {}) {
     referrerPolicy: 'no-referrer',
   });
   if (res.status === 401 && session) {
-    // Session expired or revoked: fall back to signed-out, One Tap will re-auth.
+    // Session expired or revoked (sign-out / cloud deletion on another device).
+    // Do not silently sign back in and re-upload: the next sign-in needs a click.
     session = null;
     saveSession(null);
+    saveNoAuto(true);
     emit();
     throw new Error('unauthorized');
   }
@@ -51,7 +54,7 @@ function loadGsi() {
       google.accounts.id.initialize({
         client_id: CONFIG.googleClientId,
         callback: onCredential,
-        auto_select: true,
+        auto_select: !loadNoAuto(),
         cancel_on_tap_outside: false,
         use_fedcm_for_prompt: true,
         itp_support: true,
@@ -69,8 +72,18 @@ async function onCredential(resp) {
     setState('syncing');
     const res = await api('/auth', { method: 'POST', body: JSON.stringify({ credential: resp.credential }) });
     if (!res.ok) throw new Error('auth');
-    session = await res.json();
+    const next = await res.json();
+    // This device's vault belongs to whoever it was last synced with. Never merge it
+    // into a different Google account without asking.
+    const owner = loadOwner();
+    if (owner && owner !== next.sub && live(loadVault()).length && !confirm(t('signin.other'))) {
+      saveNoAuto(true);
+      return setState('idle');
+    }
+    session = next;
     saveSession(session);
+    saveOwner(session.sub);
+    saveNoAuto(false);
     emit();
     document.dispatchEvent(new CustomEvent('totp:signedin'));
     await syncNow();
@@ -99,6 +112,9 @@ export async function renderSignInButton(el, theme, locale) {
 
 export function signOut() {
   try { globalThis.google?.accounts.id.disableAutoSelect(); } catch { /* ignore */ }
+  // Best effort: revoke this account's sessions on the server as well.
+  if (session) api('/signout', { method: 'POST' }).catch(() => {});
+  saveNoAuto(true);
   session = null;
   saveSession(null);
   state = 'idle';
@@ -109,7 +125,12 @@ export function signOut() {
 export async function deleteCloudData() {
   const res = await api('/vault', { method: 'DELETE' });
   if (!res.ok) throw new Error('delete');
-  signOut();
+  // The server revoked every session for this account as part of the delete.
+  saveNoAuto(true);
+  session = null;
+  saveSession(null);
+  state = 'idle';
+  emit();
 }
 
 // ---------- Sync ----------
@@ -123,8 +144,15 @@ export function scheduleSync(delay = 1200) {
   timer = setTimeout(syncNow, delay);
 }
 
+/** Another tab may have signed out or switched account: storage is the source of truth. */
+export function reloadSession() {
+  const s = valid(loadSession());
+  if (s?.token !== session?.token) { session = s; emit(); }
+}
+
 export function syncNow() {
-  if (!syncEnabled || !session) return Promise.resolve();
+  if (syncEnabled) reloadSession();
+  if (!syncEnabled || !session || session.sub !== loadOwner()) return Promise.resolve();
   if (running) { again = true; return running; }
   running = (async () => {
     try {
@@ -148,6 +176,10 @@ export function syncNow() {
           // A local edit may have landed while the PUT was in flight.
           if (canonical(loadVault()) !== canonical(merged)) again = true;
           return setState('ok');
+        }
+        if (put.status === 400 || put.status === 413) {
+          document.dispatchEvent(new CustomEvent('totp:sync-rejected'));
+          throw new Error('rejected');
         }
         if (put.status !== 409) throw new Error('push');
       }
