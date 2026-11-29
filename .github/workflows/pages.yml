@@ -1,4 +1,4 @@
-name: Test and deploy to GitHub Pages
+name: Test and publish the GitHub Pages redirect
 
 on:
   push:
@@ -24,24 +24,17 @@ jobs:
           node-version: 22
       - run: npm test
 
+  # The app itself is hosted on Cloudflare (see README). GitHub Pages only serves a
+  # redirect to it, and retires the service worker of the earlier Pages build.
   build:
     needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Assemble static site
-        run: |
-          mkdir _site
-          cp -r index.html styles.css sw.js manifest.webmanifest robots.txt sitemap.xml llms.txt .nojekyll js vendor icons _site/
-          # Stamp the service worker so each deploy precaches a fresh, consistent app shell.
-          sed -i "s/const VERSION = 'dev';/const VERSION = '${GITHUB_SHA::12}';/" _site/sw.js
-          grep -q "const VERSION = '${GITHUB_SHA::12}';" _site/sw.js
       - uses: actions/configure-pages@v5
-        with:
-          enablement: true
       - uses: actions/upload-pages-artifact@v4
         with:
-          path: _site
+          path: pages-redirect
 
   deploy:
     needs: build

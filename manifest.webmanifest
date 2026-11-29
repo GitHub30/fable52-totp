@@ -1,5 +1,5 @@
 {
-  "id": "/fable52-totp/",
+  "id": "/",
   "name": "TOTP Authenticator",
   "short_name": "TOTP",
   "description": "Google Authenticator 互換の 2 段階認証アプリ。QR スキャン・貼り付け・ドラッグ＆ドロップで追加、数字キーでコピー。",

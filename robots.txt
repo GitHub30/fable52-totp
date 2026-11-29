@@ -17,4 +17,4 @@ Allow: /
 User-agent: Google-Extended
 Allow: /
 
-Sitemap: https://github30.github.io/fable52-totp/sitemap.xml
+Sitemap: https://fable52-totp.6u.workers.dev/sitemap.xml

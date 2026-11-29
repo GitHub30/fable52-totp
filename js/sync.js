@@ -21,7 +21,7 @@ function setState(s) {
 }
 
 async function api(path, opts = {}) {
-  const res = await fetch(CONFIG.syncUrl.replace(/\/$/, '') + path, {
+  const res = await fetch(new URL(CONFIG.syncUrl.replace(/\/$/, '') + path, location.origin), {
     ...opts,
     headers: {
       ...(opts.body ? { 'content-type': 'application/json' } : {}),

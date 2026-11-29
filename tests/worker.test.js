@@ -92,7 +92,11 @@ test('malformed input is a 4xx, missing secrets fail closed', async () => {
 test('origin allow-list and unauthenticated access', async () => {
   const e = env();
   assert.equal((await call(e, '/vault', { origin: 'https://evil.example' })).status, 403);
-  assert.equal((await call(e, '/vault', { origin: null })).status, 403);
+  // Same-origin calls (no Origin header, or our own origin) only need a valid session.
+  assert.equal((await call(e, '/api/vault', { origin: null })).status, 401);
+  assert.equal((await call(e, '/api/vault', { origin: 'https://api.example' })).status, 401);
+  assert.equal((await call(e, '/api/auth', { method: 'POST', origin: 'https://evil.example', body: { credential: 'a.b.c' } })).status, 403);
+  assert.equal((await call(e, '/api/nope')).status, 404);
   assert.equal((await call(e, '/vault')).status, 401);
   assert.equal((await call(e, '/vault', { token: 'abc.def' })).status, 401);
   const pre = await worker.fetch(new Request('https://api.example/vault', { method: 'OPTIONS', headers: { origin: ORIGIN } }), e);
@@ -102,7 +106,7 @@ test('origin allow-list and unauthenticated access', async () => {
 
 test('vault round trip, encryption at rest, optimistic concurrency, isolation', async () => {
   const e = env();
-  const login = async (sub) => (await (await call(e, '/auth', { method: 'POST', body: { credential: await idToken(good({ sub })) } })).json()).token;
+  const login = async (sub) => (await (await call(e, '/api/auth', { method: 'POST', body: { credential: await idToken(good({ sub })) } })).json()).token;
   const t1 = await login('user-1'), t2 = await login('user-2');
 
   assert.deepEqual(await (await call(e, '/vault', { token: t1 })).json(), { version: 0, data: null });

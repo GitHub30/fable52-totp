@@ -1,4 +1,5 @@
-// TOTP vault sync API (Cloudflare Worker + D1).
+// TOTP vault sync API (Cloudflare Worker + D1), mounted under /api of the Worker
+// that also serves the static app (see wrangler.toml [assets]).
 //   POST   /auth   {credential: <Google ID token>} -> {token, exp, sub, email, name}
 //   GET    /vault  -> {version, data}
 //   PUT    /vault  {version, data} -> {version} | 409 {version}
@@ -26,10 +27,15 @@ class HttpError extends Error {
 }
 
 // ---------- CORS ----------
-function allowedOrigin(req, env) {
+// The app is served from this same Worker, so normal calls are same-origin (browsers
+// then send no Origin header on GET). A request that does carry an Origin must be our
+// own, or one explicitly listed in ALLOWED_ORIGINS (optional, for local development).
+// Returns {ok, cors}: `cors` is the origin to echo in CORS headers, if any.
+function checkOrigin(req, env) {
   const origin = req.headers.get('origin');
+  if (!origin || origin === new URL(req.url).origin) return { ok: true, cors: null };
   const list = (env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
-  return origin && list.includes(origin) ? origin : null;
+  return list.includes(origin) ? { ok: true, cors: origin } : { ok: false, cors: null };
 }
 function cors(origin) {
   return origin
@@ -208,14 +214,15 @@ function cleanVault(data) {
 }
 
 // ---------- Routes ----------
-async function handle(req, env, origin) {
-  const { pathname } = new URL(req.url);
+async function handle(req, env, origin, allowed) {
+  // Mounted under /api next to the static app.
+  const pathname = new URL(req.url).pathname.replace(/^\/api(?=\/|$)/, '') || '/';
 
   if (pathname === '/' && req.method === 'GET') return json({ ok: true, service: 'totp-sync' }, 200, origin);
 
-  // Browsers must come from an allowed origin. (Bearer tokens, not cookies, are
+  // Other sites may not call the API from a browser. (Bearer tokens, not cookies, are
   // used for auth, so this is defence in depth rather than CSRF protection.)
-  if (!origin) throw new HttpError(403, 'origin not allowed');
+  if (!allowed) throw new HttpError(403, 'origin not allowed');
   // Fail closed when the deployment is missing its secrets (an empty key would still "encrypt").
   if (!(env.SESSION_SECRET?.length >= 32) || !(env.VAULT_KEY?.length >= 32)) throw new HttpError(503, 'server is not configured');
 
@@ -269,10 +276,10 @@ async function handle(req, env, origin) {
 
 export default {
   async fetch(req, env) {
-    const origin = allowedOrigin(req, env);
+    const { ok, cors: origin } = checkOrigin(req, env);
     if (req.method === 'OPTIONS') return new Response(null, { status: origin ? 204 : 403, headers: cors(origin) });
     try {
-      return await handle(req, env, origin);
+      return await handle(req, env, origin, ok);
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message }, e.status, origin);
       console.error(e);

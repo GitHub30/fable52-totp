@@ -1,11 +1,19 @@
-name = "fable52-totp-sync"
+name = "fable52-totp"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 workers_dev = true
 
+# The static app (built into ../dist by scripts/build.sh) is served by the same
+# Worker, so the app and its API share one dedicated origin. Only /api/* runs code.
+[assets]
+directory = "../dist"
+not_found_handling = "404-page"
+run_worker_first = ["/api/*"]
+
 [vars]
-# Comma-separated list of site origins allowed to call the API.
-ALLOWED_ORIGINS = "https://github30.github.io"
+# Extra origins allowed to call the API cross-origin (comma-separated). Normally empty:
+# the app is same-origin. Example for local development: "http://localhost:8080"
+ALLOWED_ORIGINS = ""
 # Google OAuth client ID (public). Must match js/config.js.
 GOOGLE_CLIENT_ID = ""
 

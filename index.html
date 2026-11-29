@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>TOTP Authenticator – ブラウザで使える無料の 2 段階認証アプリ</title>
 <meta name="description" content="Google Authenticator 互換の無料 TOTP 認証アプリ。QR コードのスキャン・貼り付け・ドラッグ＆ドロップで追加、数字キー 1 つで 6 桁コードをコピー。インストール不要、オフライン対応の PWA。Free Google Authenticator compatible 2FA web app.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/ https://fable52-totp-sync.6u.workers.dev; img-src 'self' data: blob: https://*.googleusercontent.com; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/; img-src 'self' data: blob: https://*.googleusercontent.com; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
 <meta name="color-scheme" content="light dark">
@@ -16,7 +16,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="TOTP">
 <meta name="application-name" content="TOTP Authenticator">
-<link rel="canonical" href="https://github30.github.io/fable52-totp/">
+<link rel="canonical" href="https://fable52-totp.6u.workers.dev/">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
@@ -25,8 +25,8 @@
 <meta property="og:site_name" content="TOTP Authenticator">
 <meta property="og:title" content="TOTP Authenticator – ブラウザで使える無料の 2 段階認証アプリ">
 <meta property="og:description" content="Google Authenticator 互換。QR スキャン・貼り付け・ドラッグ＆ドロップで追加し、数字キー 1 つでワンタイムコードをコピー。">
-<meta property="og:url" content="https://github30.github.io/fable52-totp/">
-<meta property="og:image" content="https://github30.github.io/fable52-totp/icons/og.png">
+<meta property="og:url" content="https://fable52-totp.6u.workers.dev/">
+<meta property="og:image" content="https://fable52-totp.6u.workers.dev/icons/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:locale" content="ja_JP">
@@ -48,9 +48,9 @@
   "@graph": [
     {
       "@type": "WebApplication",
-      "@id": "https://github30.github.io/fable52-totp/#app",
+      "@id": "https://fable52-totp.6u.workers.dev/#app",
       "name": "TOTP Authenticator",
-      "url": "https://github30.github.io/fable52-totp/",
+      "url": "https://fable52-totp.6u.workers.dev/",
       "description": "Google Authenticator 互換の無料 TOTP（時間ベースのワンタイムパスワード）認証 Web アプリ。QR コードのスキャン、貼り付け、ドラッグ＆ドロップでアカウントを追加でき、数字キーでコードをコピーできます。",
       "applicationCategory": "SecurityApplication",
       "operatingSystem": "Any (Web browser)",
@@ -58,8 +58,8 @@
       "inLanguage": ["ja", "en"],
       "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-      "image": "https://github30.github.io/fable52-totp/icons/icon-512.png",
-      "screenshot": "https://github30.github.io/fable52-totp/icons/og.png",
+      "image": "https://fable52-totp.6u.workers.dev/icons/icon-512.png",
+      "screenshot": "https://fable52-totp.6u.workers.dev/icons/og.png",
       "codeRepository": "https://github.com/GitHub30/fable52-totp",
       "featureList": [
         "RFC 6238 TOTP (SHA-1 / SHA-256 / SHA-512, 6–8 digits)",
@@ -76,7 +76,7 @@
     },
     {
       "@type": "FAQPage",
-      "@id": "https://github30.github.io/fable52-totp/#faq",
+      "@id": "https://fable52-totp.6u.workers.dev/#faq",
       "mainEntity": [
         {
           "@type": "Question",
@@ -157,7 +157,6 @@
   <section class="empty" id="empty" hidden>
     <svg class="empty-art" viewBox="0 0 96 96" aria-hidden="true"><rect x="8" y="8" width="80" height="80" rx="20" fill="var(--primary-soft)"/><path d="M28 28h16v16H28zm4 4v8h8v-8zm20-4h16v16H52zm4 4v8h8v-8zM28 52h16v16H28zm4 4v8h8v-8zm20-4h6v6h-6zm10 0h6v6h-6zm-10 10h6v6h-6zm10 0h6v6h-6z" fill="var(--primary)"/></svg>
     <h2 id="emptyTitle" data-i18n="empty.title">まだアカウントがありません</h2>
-    <p id="emptyBody" data-i18n="empty.body">QR コードをスキャンするか、セットアップキーを入力してください。QR コード画像や otpauth:// URL の貼り付け（Ctrl+V）・ドラッグ＆ドロップでも追加できます。</p>
     <div class="empty-actions" id="emptyActions">
       <button class="btn primary" type="button" data-action="scan"><svg><use href="#i-camera"/></svg><span data-i18n="add.scan">QR コードをスキャン</span></button>
       <button class="btn" type="button" data-action="key"><svg><use href="#i-key"/></svg><span data-i18n="add.key">セットアップキーを入力</span></button>

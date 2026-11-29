@@ -1,6 +1,7 @@
-# Sync Worker
+# Worker
 
-Cloudflare Worker + D1 that stores each signed-in user's vault, encrypted at rest.
+One Cloudflare Worker serves the static app (`[assets]`, built into `../dist`) and, under `/api`,
+the sync API (D1) that stores each signed-in user's vault, encrypted at rest. Paths below are relative to `/api`.
 
 | Route | Description |
 |---|---|
@@ -31,7 +32,7 @@ openssl rand -base64 48 | npx wrangler secret put VAULT_KEY
 ```
 
 ```bash
-npx wrangler deploy
+npm run deploy
 ```
 
 `VAULT_KEY` encrypts every vault: rotating or losing it makes existing cloud copies unreadable
@@ -39,5 +40,5 @@ npx wrangler deploy
 
 ## Configuration (`wrangler.toml`)
 
-- `ALLOWED_ORIGINS` — comma-separated origins allowed to call the API.
+- `ALLOWED_ORIGINS` — extra origins allowed to call the API cross-origin (normally empty; the app is same-origin).
 - `GOOGLE_CLIENT_ID` — OAuth client ID; must equal `googleClientId` in `js/config.js`.

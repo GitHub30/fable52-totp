@@ -137,7 +137,7 @@ function render(resort = true) {
   if (!visible.length) {
     const searching = all.length > 0;
     $('emptyTitle').textContent = t(searching ? 'empty.search' : 'empty.title');
-    $('emptyBody').hidden = $('emptyActions').hidden = searching;
+    $('emptyActions').hidden = searching;
     empty.querySelector('.empty-art').style.display = searching ? 'none' : '';
   }
   paintOwnPeriods();
@@ -556,7 +556,7 @@ document.addEventListener('click', (e) => {
     if (act === 'scan') openScanner();
     else if (act === 'key') openKeyDialog();
     else if (act === 'paste') pasteFromClipboard();
-  } else if (!e.target.closest('#fab')) closeFab();
+  } else if (!e.target.closest('#fabBtn, .fab-item')) closeFab(); // includes the scrim behind the menu
 });
 
 // ---------- Keyboard ----------

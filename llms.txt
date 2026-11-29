@@ -4,7 +4,7 @@
 
 ## Links
 
-- [TOTP Authenticator (web app)](https://github30.github.io/fable52-totp/): the app itself; open it to generate codes
+- [TOTP Authenticator (web app)](https://fable52-totp.6u.workers.dev/): the app itself; open it to generate codes
 - [Source code](https://github.com/GitHub30/fable52-totp): MIT-licensed source, including the Cloudflare Worker used for sync
 - [README](https://github.com/GitHub30/fable52-totp#readme): features, architecture, security model and self-hosting
 - [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238): the TOTP algorithm the app implements

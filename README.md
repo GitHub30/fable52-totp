@@ -1,8 +1,8 @@
 # TOTP Authenticator
 
-Google Authenticator 互換の TOTP（RFC 6238）認証アプリ。ビルド不要の静的 PWA + 任意のクラウド同期（Cloudflare Worker + D1）。
+Google Authenticator 互換の TOTP（RFC 6238）認証アプリ。フレームワークなしの静的 PWA と同期 API を、1 つの Cloudflare Worker（静的アセット + D1）から同一オリジンで配信します。
 
-**https://github30.github.io/fable52-totp/**
+**https://fable52-totp.6u.workers.dev/**
 
 ## 特長
 
@@ -34,7 +34,10 @@ js/qr.js                    QR デコード（BarcodeDetector → jsQR フォー
 js/sync.js                  Google Identity Services + Worker との同期
 js/config.js                Google クライアント ID と Worker URL
 sw.js                       オフライン用 Service Worker
-worker/                     Cloudflare Worker（同期 API）
+worker/                     Cloudflare Worker（/api の同期 API + 静的アセット配信の設定）
+_headers                    セキュリティヘッダー
+scripts/build.sh            dist/ の組み立て（Service Worker のバージョン刻印）
+pages-redirect/             旧 GitHub Pages URL からのリダイレクト
 tests/                      node:test によるユニットテスト
 ```
 
@@ -46,12 +49,20 @@ npm test
 npm run serve
 ```
 
+## デプロイ（Cloudflare）
+
+```bash
+npm run deploy
+```
+
+`CLOUDFLARE_API_TOKEN`（または `wrangler login`）が必要です。`dist/` を組み立てて Worker `fable52-totp` をデプロイします。
+
 ## クラウド同期のセットアップ
 
 1. [Google Cloud Console](https://console.cloud.google.com/apis/credentials) で OAuth クライアント ID（ウェブ アプリケーション）を作成し、
-   「承認済みの JavaScript 生成元」に `https://github30.github.io` を追加する。
+   「承認済みの JavaScript 生成元」に `https://fable52-totp.6u.workers.dev` を追加する。
 2. そのクライアント ID を `js/config.js` の `googleClientId` と `worker/wrangler.toml` の `GOOGLE_CLIENT_ID` に設定する。
-3. Worker をデプロイする（詳細は [worker/README.md](worker/README.md)）。
+3. `npm run deploy` でデプロイする（詳細は [worker/README.md](worker/README.md)）。
 
 クライアント ID が空の間は、ログイン UI は「未設定」と表示され、アプリは端末内保存のみで動作します。
 
@@ -63,7 +74,7 @@ npm run serve
 - 保管データはユーザーごとに HKDF で導出した鍵による AES-256-GCM で暗号化（D1 のダンプだけでは復号不可）。
   **エンドツーエンド暗号化ではありません**: Worker のシークレットにアクセスできる運用者は復号可能です。
 - ログアウト / クラウドデータ削除を行うと、そのアカウントの全セッショントークンをサーバー側で失効させます。別の Google アカウントでログインした場合、端末内データを統合する前に確認します。
-- `github.io` のオリジンは同じ GitHub アカウントの他の Pages プロジェクトと共有されます（`localStorage` も共有）。厳密に分離したい場合は独自ドメインでのホスティングを推奨します。
+- アプリと API は専用オリジン（Cloudflare Worker）から配信され、他サイトと `localStorage` を共有しません。CSP・HSTS・`frame-ancestors 'none'` などは HTTP ヘッダー（`_headers`）で付与します。
 - シークレットキーは端末の `localStorage` に平文で保存されます（Google Authenticator と同様、端末自体の保護が前提）。共有 PC では使用しないでください。
 
 ## ライセンス
