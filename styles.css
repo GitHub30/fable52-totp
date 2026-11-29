@@ -401,11 +401,16 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .rank-head span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .meter { height: 6px; margin-top: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
 .meter i { display: block; height: 100%; border-radius: 3px; background: var(--primary); }
-.events li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+.events li {
+  display: grid; grid-template-columns: 5.6em minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  padding: 10px 0; border-top: 1px solid var(--border);
+}
 .events li:first-child { border-top: 0; }
-.events span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.events .ev-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .events time { color: var(--muted); font-size: .85rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.events .tag { margin-right: 8px; padding: 2px 8px; border-radius: 8px; background: var(--surface-2); color: var(--muted); font-size: .8rem; }
+.events .tag { padding: 2px 6px; text-align: center; white-space: nowrap; border-radius: 8px; background: var(--surface-2); color: var(--muted); font-size: .8rem; }
+.events .tag-use { background: var(--primary-soft); color: var(--text); }
+.events .tag-delete { color: var(--danger); }
 .none { color: var(--muted); }
 
 .noscript { margin: 24px; padding: 16px; border-radius: 12px; background: var(--surface-2); }

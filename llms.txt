@@ -31,7 +31,8 @@ Google Authenticator "Transfer accounts" QR codes (`otpauth-migration://`) are i
 - By default secret keys are stored only in the browser's local storage on the user's device.
 - Optional: signing in with Google (One Tap) syncs the vault to a Cloudflare Worker + D1 database, encrypted at rest with AES-256-GCM. Users can delete the cloud copy from Settings.
 - Settings → Export downloads account names and secret keys as JSON or as a list of `otpauth://` URLs.
-- Statistics shows setup-key history and token usage history (kept on the device only).
+- Statistics shows one history timeline of copies, additions, archives, restores and deletions (kept on the device only).
+- Swiping a row archives the account (hidden but kept and synced); the Archive screen restores or permanently deletes it.
 
 ## Not supported
 

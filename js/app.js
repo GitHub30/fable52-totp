@@ -778,13 +778,19 @@ function openStats() {
   const uses = history.filter((h) => h.type === 'use');
   const today = new Date().setHours(0, 0, 0, 0);
   const when = new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: 'short' });
+  // Compact timestamps leave room for account names: time only for today, no year for this year.
+  const thisYear = new Date().getFullYear();
+  const fmtToday = new Intl.DateTimeFormat(lang, { timeStyle: 'short' });
+  const fmtYear = new Intl.DateTimeFormat(lang, { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const shortWhen = (ms) => ms >= today ? fmtToday.format(ms) : new Date(ms).getFullYear() === thisYear ? fmtYear.format(ms) : when.format(ms);
   const tile = (n, key) => el('div', { class: 'tile' }, el('b', { text: String(n) }), el('span', { text: t(key) }));
   const events = (items) =>
     items.length
-      ? el('ol', { class: 'events' }, ...items.slice(-60).reverse().map((h) =>
+      ? el('ol', { class: 'events' }, ...items.slice(-100).reverse().map((h) =>
           el('li', {},
-            el('span', {}, ...(h.type === 'use' ? [] : [el('span', { class: 'tag', text: t('ev.' + h.type) })]), h.label || ''),
-            el('time', { datetime: new Date(h.t).toISOString(), text: when.format(h.t) }))))
+            el('span', { class: 'tag tag-' + h.type, text: t('ev.' + h.type) }),
+            el('span', { class: 'ev-name', text: h.label || '' }),
+            el('time', { datetime: new Date(h.t).toISOString(), title: when.format(h.t), text: shortWhen(h.t) }))))
       : el('p', { class: 'none', text: t('stats.none') });
 
   const top = accounts.filter((a) => a.useCount > 0).sort(SORTS.frequent).slice(0, 5);
@@ -808,8 +814,8 @@ function openStats() {
       tile(uses.length, 'stats.uses'),
       tile(uses.filter((h) => h.t >= today).length, 'stats.today')),
     section('stats.top', rank),
-    section('stats.useHistory', events(uses)),
-    section('stats.addHistory', events(history.filter((h) => h.type !== 'use'))),
+    // One timeline: copies, additions, archives, restores and deletions, newest first.
+    section('stats.history', events(history)),
   );
   openDialog($('statsDialog'));
 }
