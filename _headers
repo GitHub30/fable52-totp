@@ -14,3 +14,10 @@
 
 /
   Cache-Control: no-cache
+
+# Link previews (OGP / X cards) and icons must be loadable from other sites.
+/icons/*
+  ! Cross-Origin-Resource-Policy
+  Cross-Origin-Resource-Policy: cross-origin
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=86400
