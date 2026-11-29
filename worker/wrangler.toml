@@ -15,7 +15,7 @@ run_worker_first = ["/api/*"]
 # the app is same-origin. Example for local development: "http://localhost:8080"
 ALLOWED_ORIGINS = ""
 # Google OAuth client ID (public). Must match js/config.js.
-GOOGLE_CLIENT_ID = ""
+GOOGLE_CLIENT_ID = "628607829305-mpfbcebopge028s31t4ui4666r43d8p2.apps.googleusercontent.com"
 
 [[d1_databases]]
 binding = "DB"
