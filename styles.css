@@ -345,6 +345,15 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 }
 .nav-item:hover { background: var(--surface-2); }
 .nav-item svg { color: var(--muted); }
+.nav-count { margin-left: auto; min-width: 24px; padding: 0 8px; border-radius: 12px; background: var(--surface-2); color: var(--muted); font-size: .8rem; line-height: 24px; text-align: center; font-variant-numeric: tabular-nums; }
+.arch-list { list-style: none; margin: 0; padding: 0; }
+.arch-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 12px 0; border-top: 1px solid var(--border); }
+.arch-item:first-child { border-top: 0; }
+.arch-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 180px; }
+.arch-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arch-text time { color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
+.arch-actions { display: flex; gap: 8px; }
+.arch-actions .btn { padding: 0 16px; }
 .drawer-sync { margin-top: auto; padding: 12px; color: var(--muted); font-size: .875rem; }
 
 /* Scanner */

@@ -1,7 +1,7 @@
 import { isBase32, MIN_KEY_CHARS, normalizeSecret, totp } from './totp.js';
 import { parseInput, parseOtpauth, toOtpauth } from './parse.js';
 import {
-  clearHistory, findDuplicate, label, live, loadHistory, loadOwner, loadPrefs, loadVault, logEvent,
+  active, archived, clearHistory, findDuplicate, label, live, loadHistory, loadOwner, loadPrefs, loadVault, logEvent,
   newAccount, savePrefs, saveVault, SORTS, tombstone,
 } from './store.js';
 import { applyLang, lang, pickLang, t } from './i18n.js';
@@ -99,7 +99,7 @@ const counterOf = (a, ms = Date.now()) => Math.floor(ms / 1000 / (a.period || 30
  * order so a row never jumps away under the user and "press 3" keeps meaning the same account.
  */
 function render(resort = true) {
-  const all = live(vault);
+  const all = active(vault);
   const q = searchInput.value.trim().toLowerCase();
   const sorted = [...all].sort(SORTS[sortSel.value]);
   if (!resort && order) {
@@ -125,7 +125,7 @@ function render(resort = true) {
     const hint = el('kbd', { class: 'hint', 'aria-hidden': 'true', text: i < 10 ? String((i + 1) % 10) : '' });
     // The inner element slides under the finger; the <li> behind it shows the delete affordance.
     const inner = el('div', { class: 'row-inner' }, copy, ...(left ? [left] : []), hint);
-    const row = el('li', { class: 'row' + (a.id === copiedId ? ' copied' : '') + (own ? ' own' : ''), 'data-row': a.id, 'data-del': t('delete') }, inner);
+    const row = el('li', { class: 'row' + (a.id === copiedId ? ' copied' : '') + (own ? ' own' : ''), 'data-row': a.id, 'data-del': t('archive') }, inner);
     // Only reuse a previous result that actually finished computing.
     rows.set(a.id, { row, codeEl, left, period: a.period || 30, counter: prev?.code ? prev.counter : -1, code: prev?.code ?? '' });
     frag.append(row);
@@ -143,6 +143,7 @@ function render(resort = true) {
   }
   paintOwnPeriods();
   updateCodes();
+  renderArchiveCount();
 }
 
 /** Accounts whose period is not 30 s get their own countdown instead of the shared bar. */
@@ -214,7 +215,7 @@ async function writeClipboard(text) {
 }
 
 async function copyCode(id) {
-  const a = live(vault).find((x) => x.id === id);
+  const a = active(vault).find((x) => x.id === id);
   if (!a) return;
   const r = rows.get(id);
   // Prefer the code already on screen (keeps the clipboard call inside the user gesture).
@@ -244,11 +245,20 @@ list.addEventListener('click', (e) => {
 // ---------- Adding ----------
 function addDrafts(drafts) {
   const added = [];
+  const restored = [];
   let dup = 0;
   searchInput.value = '';
   const ok = mutate((v) => {
     for (const d of drafts) {
-      if (findDuplicate(v, d)) { dup++; continue; }
+      const existing = findDuplicate(v, d);
+      if (existing?.archivedAt) {
+        delete existing.archivedAt;
+        existing.updatedAt = Math.max(Date.now(), (existing.updatedAt || 0) + 1);
+        logEvent('restore', existing);
+        restored.push(existing);
+        continue;
+      }
+      if (existing) { dup++; continue; }
       const a = newAccount(d);
       v.push(a);
       logEvent('add', a);
@@ -257,9 +267,11 @@ function addDrafts(drafts) {
   }, true);
   if (!ok) storageError();
   else if (added.length) toast(added.length === 1 ? t('added', { name: label(added[0]) }) : t('added.many', { n: added.length }));
+  else if (restored.length) toast(t('restored', { name: label(restored[0]) }));
   else if (dup) toast(t('duplicate'));
-  if (added.length) rows.get(added[0].id)?.row.scrollIntoView({ block: 'nearest' });
-  return added.length + dup;
+  const first = added[0] || restored[0];
+  if (first) rows.get(first.id)?.row.scrollIntoView({ block: 'nearest' });
+  return added.length + restored.length + dup;
 }
 
 /** Handle any text (URL list, export file, bare key). Returns true if it was understood. */
@@ -471,31 +483,53 @@ $('keyForm').addEventListener('submit', (e) => {
 });
 
 $('deleteBtn').addEventListener('click', () => {
-  const acc = live(vault).find((a) => a.id === editingId);
-  if (!acc || !confirm(t('delete.confirm', { name: label(acc) }))) return;
+  const id = editingId;
   keyDialog.close();
-  deleteAccount(acc.id);
+  archiveAccount(id);
 });
 
-/** Delete with a 10 s undo. Callers decide whether to ask first. */
-function deleteAccount(id) {
-  const acc = live(vault).find((a) => a.id === id);
+const bump = (rec) => { rec.updatedAt = Math.max(Date.now(), (rec.updatedAt || 0) + 1); };
+
+/** Hide an account from the code list. Nothing is lost: it can be restored from the archive. */
+function archiveAccount(id) {
+  const acc = active(vault).find((a) => a.id === id);
   if (!acc) return;
-  const backup = { ...acc };
   mutate((v) => {
-    const i = v.findIndex((x) => x.id === acc.id);
-    if (i >= 0) { v[i] = tombstone(acc); logEvent('delete', acc); }
+    const rec = v.find((x) => x.id === id && !x.deletedAt);
+    if (!rec) return;
+    rec.archivedAt = Date.now();
+    bump(rec);
+    logEvent('archive', rec);
   });
-  toast(t('deleted', { name: label(acc) }), {
-    onUndo: () => mutate((v) => {
-      const i = v.findIndex((x) => x.id === backup.id);
-      const restored = { ...backup, updatedAt: Math.max(Date.now(), ((i >= 0 && v[i].updatedAt) || 0) + 1) };
-      if (i >= 0) v[i] = restored; else v.push(restored);
-    }),
-  });
+  toast(t('archived', { name: label(acc) }), { onUndo: () => restoreAccount(id, false) });
 }
 
-// ---------- Row gestures: swipe left/right to delete, long-press / right-click to edit ----------
+function restoreAccount(id, log = true) {
+  let done = null;
+  mutate((v) => {
+    const rec = v.find((x) => x.id === id && !x.deletedAt);
+    if (!rec || !rec.archivedAt) return;
+    delete rec.archivedAt;
+    bump(rec);
+    if (log) logEvent('restore', rec);
+    done = rec;
+  }, true);
+  return done;
+}
+
+/** Permanent deletion, only offered from the archive screen. */
+function deleteForever(id) {
+  const acc = archived(vault).find((a) => a.id === id);
+  if (!acc || !confirm(t('delete.confirm', { name: label(acc) }))) return false;
+  mutate((v) => {
+    const i = v.findIndex((x) => x.id === id);
+    if (i >= 0) { v[i] = tombstone(v[i]); logEvent('delete', acc); }
+  });
+  toast(t('deleted', { name: label(acc) }));
+  return true;
+}
+
+// ---------- Row gestures: swipe left/right to archive, long-press / right-click to edit ----------
 let gesture = null;
 let suppressClick = null; // the row whose next click belongs to a gesture, not a copy
 const SWIPE_START = 12, LONG_PRESS_MS = 550;
@@ -555,7 +589,7 @@ function finishSwipe(e, cancelled) {
     return;
   }
   g.inner.style.transform = `translateX(${g.dx > 0 ? 110 : -110}%)`;
-  setTimeout(() => deleteAccount(g.id), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 170);
+  setTimeout(() => archiveAccount(g.id), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 170);
 }
 list.addEventListener('pointerup', (e) => finishSwipe(e, false));
 list.addEventListener('pointercancel', (e) => finishSwipe(e, true));
@@ -571,8 +605,7 @@ list.addEventListener('keydown', (e) => {
   if (!id || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'Delete' || e.key === 'Backspace') {
     e.preventDefault();
-    const acc = live(vault).find((a) => a.id === id);
-    if (acc && confirm(t('delete.confirm', { name: label(acc) }))) deleteAccount(id);
+    archiveAccount(id); // undoable from the toast or the archive screen, so no confirm
   } else if (e.key === 'F2') {
     e.preventDefault();
     openKeyDialog({ edit: id });
@@ -695,13 +728,53 @@ $('menuBtn').addEventListener('click', () => { renderSyncUi(); openDialog(drawer
 drawer.addEventListener('click', (e) => {
   const nav = e.target.closest('[data-nav]')?.dataset.nav;
   if (nav === 'stats') openStats();
+  else if (nav === 'archive') openArchive();
   else if (nav === 'settings') openSettings();
+});
+function renderArchiveCount() {
+  const n = archived(vault).length;
+  const badge = $('archiveCount');
+  badge.textContent = n ? String(n) : '';
+  badge.hidden = !n;
+}
+
+// ---------- Archive ----------
+const archiveDialog = $('archiveDialog');
+function renderArchive() {
+  const items = archived(vault).sort((a, b) => b.archivedAt - a.archivedAt);
+  const when = new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: 'short' });
+  const body = $('archiveBody');
+  body.replaceChildren(
+    el('p', { class: 'set-note', text: t('archive.note') }),
+    items.length
+      ? el('ul', { class: 'arch-list' }, ...items.map((a) => el('li', { class: 'arch-item' },
+          el('div', { class: 'arch-text' },
+            el('span', { class: 'arch-name', text: label(a) }),
+            el('time', { datetime: new Date(a.archivedAt).toISOString(), text: when.format(a.archivedAt) })),
+          el('div', { class: 'arch-actions' },
+            el('button', { class: 'btn', type: 'button', 'data-restore': a.id, text: t('restore') }),
+            el('button', { class: 'btn danger', type: 'button', 'data-forget': a.id, text: t('delete.forever') })))))
+      : el('p', { class: 'none', text: t('archive.empty') }),
+  );
+}
+function openArchive() {
+  renderArchive();
+  openDialog(archiveDialog);
+}
+archiveDialog.addEventListener('click', (e) => {
+  const restore = e.target.closest('[data-restore]')?.dataset.restore;
+  const forget = e.target.closest('[data-forget]')?.dataset.forget;
+  if (restore) {
+    const rec = restoreAccount(restore);
+    if (rec) toast(t('restored', { name: label(rec) }));
+    renderArchive();
+  } else if (forget && deleteForever(forget)) renderArchive();
 });
 
 // ---------- Statistics ----------
 function openStats() {
   const history = loadHistory().filter((h) => h && typeof h.t === 'number' && typeof h.type === 'string');
-  const accounts = live(vault);
+  const accounts = active(vault);
   const uses = history.filter((h) => h.type === 'use');
   const today = new Date().setHours(0, 0, 0, 0);
   const when = new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: 'short' });

@@ -203,12 +203,13 @@ function cleanVault(data) {
     }
     const algo = a.algo ?? 'SHA1', digits = a.digits ?? 6, period = a.period ?? 30;
     const issuer = a.issuer ?? '', lastUsedAt = a.lastUsedAt ?? 0, useCount = a.useCount ?? 0;
+    const archivedAt = a.archivedAt ?? 0;
     if (
       !STR(a.name, 200) || !STR(issuer, 200) || !STR(a.secret, 1024) || !/^[A-Z2-7]+$/.test(a.secret) ||
       !['SHA1', 'SHA256', 'SHA512'].includes(algo) || !INT(digits, 6, 8) || !INT(period, 1, 3600) ||
-      !TIME(a.createdAt) || !TIME(lastUsedAt) || !INT(useCount, 0, 1e9)
+      !TIME(a.createdAt) || !TIME(lastUsedAt) || !INT(useCount, 0, 1e9) || !TIME(archivedAt)
     ) return null;
-    out.push({ id: a.id, name: a.name, issuer, secret: a.secret, algo, digits, period, createdAt: a.createdAt, updatedAt: a.updatedAt, lastUsedAt, useCount });
+    out.push({ id: a.id, name: a.name, issuer, secret: a.secret, algo, digits, period, createdAt: a.createdAt, updatedAt: a.updatedAt, lastUsedAt, useCount, ...(archivedAt ? { archivedAt } : {}) });
   }
   return { accounts: out };
 }

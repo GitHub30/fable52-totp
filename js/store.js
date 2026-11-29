@@ -36,6 +36,9 @@ export function loadVault() {
 }
 export const saveVault = (list) => write(K_VAULT, list);
 export const live = (list) => list.filter((a) => !a.deletedAt);
+/** Shown in the code list. Archived accounts are kept (and synced) but hidden. */
+export const active = (list) => live(list).filter((a) => !a.archivedAt);
+export const archived = (list) => live(list).filter((a) => a.archivedAt);
 
 export const loadHistory = () => {
   const h = read(K_HISTORY, []);

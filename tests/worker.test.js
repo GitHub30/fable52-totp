@@ -129,8 +129,12 @@ test('vault round trip, encryption at rest, optimistic concurrency, isolation', 
     assert.equal((await call(e, '/vault', { method: 'PUT', token: t1, body: { version: 2, data: { accounts: [{ ...acc, ...bad }] } } })).status, 400, JSON.stringify(bad));
   }
   assert.equal((await call(e, '/vault', { method: 'PUT', token: t1, body: { version: 2, data: { accounts: [acc, acc] } } })).status, 400);
+  // Archived accounts keep their archive time through sync.
+  assert.equal((await call(e, '/vault', { method: 'PUT', token: t1, body: { version: 2, data: { accounts: [{ ...acc, archivedAt: 123 }] } } })).status, 200);
+  assert.equal((await (await call(e, '/vault', { token: t1 })).json()).data.accounts[0].archivedAt, 123);
+  assert.equal((await call(e, '/vault', { method: 'PUT', token: t1, body: { version: 3, data: { accounts: [{ ...acc, archivedAt: 'x' }] } } })).status, 400);
   // Unknown fields are dropped rather than stored.
-  assert.equal((await call(e, '/vault', { method: 'PUT', token: t1, body: { version: 2, data: { accounts: [{ ...acc, evil: { nested: 1 } }] } } })).status, 200);
+  assert.equal((await call(e, '/vault', { method: 'PUT', token: t1, body: { version: 3, data: { accounts: [{ ...acc, evil: { nested: 1 } }] } } })).status, 200);
   assert.deepEqual((await (await call(e, '/vault', { token: t1 })).json()).data, { accounts: [acc] });
   // Tampered session token
   const [p, s] = t1.split('.');

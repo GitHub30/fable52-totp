@@ -124,6 +124,7 @@
   <symbol id="i-paste" viewBox="0 0 24 24"><path d="M19 3h-4.2a3 3 0 0 0-5.6 0H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2m-7 0a1 1 0 1 1 0 2 1 1 0 0 1 0-2m7 16H5V5h2v3h10V5h2z"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6z"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><path d="M20.500 5.200 19.100 3.600A1.500 1.500 0 0 0 18 3H6a1.500 1.500 0 0 0-1.200.600L3.500 5.200A2 2 0 0 0 3 6.500V19a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.500a2 2 0 0 0-.500-1.300M12 17.500 6.500 12H10v-2h4v2h3.500zM5.100 5l.800-1h12l.900 1z"/></symbol>
   <symbol id="i-stats" viewBox="0 0 24 24"><path d="M4 20V10h4v10zm6 0V4h4v16zm6 0v-7h4v7z"/></symbol>
   <symbol id="i-settings" viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.7l-2-3.4a.5.5 0 0 0-.6-.2l-2.5 1a7.300 7.300 0 0 0-1.700-1L14.400 2.400a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4L9 5.100a7.300 7.300 0 0 0-1.700 1l-2.500-1a.5.5 0 0 0-.6.2l-2 3.400a.5.5 0 0 0 .1.700L4.600 11a7.600 7.600 0 0 0 0 2l-2.100 1.600a.5.5 0 0 0-.1.700l2 3.400c.1.200.4.300.6.200l2.500-1c.5.400 1.100.700 1.700 1l.4 2.700c0 .200.200.400.500.400h4c.200 0 .500-.200.500-.400l.400-2.700a7.300 7.300 0 0 0 1.700-1l2.500 1c.200.100.500 0 .6-.200l2-3.400a.5.5 0 0 0-.1-.700zM12 15.500a3.500 3.500 0 1 1 0-7 3.500 3.500 0 0 1 0 7"/></symbol>
   <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M19.400 10a7.500 7.500 0 0 0-14-2A6 6 0 0 0 6 20h13a5 5 0 0 0 .4-10M10 17l-3.500-3.500 1.400-1.400L10 14.200l5.200-5.200 1.400 1.400z"/></symbol>
@@ -235,6 +236,7 @@
 <dialog class="drawer" id="drawer" aria-labelledby="drawerTitle">
   <div class="drawer-head"><img src="icons/icon.svg" alt="" width="36" height="36"><strong id="drawerTitle">TOTP Authenticator</strong></div>
   <nav>
+    <button class="nav-item" type="button" data-nav="archive"><svg><use href="#i-archive"/></svg><span data-i18n="archive">アーカイブ</span><span class="nav-count" id="archiveCount" hidden></span></button>
     <button class="nav-item" type="button" data-nav="stats"><svg><use href="#i-stats"/></svg><span data-i18n="stats">統計</span></button>
     <button class="nav-item" type="button" data-nav="settings"><svg><use href="#i-settings"/></svg><span data-i18n="settings">設定</span></button>
   </nav>
@@ -266,7 +268,7 @@
       </div>
     </div>
     <footer class="sheet-foot">
-      <button class="btn danger" type="button" id="deleteBtn" hidden data-i18n="delete">削除</button>
+      <button class="btn" type="button" id="deleteBtn" hidden data-i18n="archive">アーカイブ</button>
       <button class="btn primary grow" type="submit" id="keySubmit" data-i18n="add.submit">追加</button>
     </footer>
   </form>
@@ -284,6 +286,15 @@
     <p class="scan-msg" id="scanMsg" role="status"></p>
     <button class="btn primary scan-paste" type="button" data-action="paste"><svg><use href="#i-paste"/></svg><span data-i18n="add.paste">クリップボードから貼り付け</span></button>
   </div>
+</dialog>
+
+<!-- Archive -->
+<dialog class="sheet" id="archiveDialog" aria-labelledby="archiveTitle">
+  <header class="sheet-head">
+    <button class="icon-btn" type="button" data-close aria-label="戻る" data-i18n-attr="aria-label:back"><svg><use href="#i-back"/></svg></button>
+    <h2 id="archiveTitle" data-i18n="archive">アーカイブ</h2>
+  </header>
+  <div class="sheet-body" id="archiveBody"></div>
 </dialog>
 
 <!-- Statistics -->
@@ -341,7 +352,7 @@
           <option value="en">English</option>
         </select>
       </label>
-      <p class="set-note" data-i18n="set.shortcuts">操作: 1〜9・0 でコピー / 「/」で検索 / N でキー入力 / S でスキャン / 行を左右にスワイプ（または Delete キー）で削除 / 長押し・右クリック（または F2）で名前を編集</p>
+      <p class="set-note" data-i18n="set.shortcuts">操作: 1〜9・0 でコピー / 「/」で検索 / N でキー入力 / S でスキャン / 行を左右にスワイプ（または Delete キー）でアーカイブ / 長押し・右クリック（または F2）で名前を編集</p>
     </section>
     <section class="set">
       <h3 data-i18n="set.data">データ</h3>
