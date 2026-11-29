@@ -1,6 +1,6 @@
 # TOTP Authenticator
 
-> A free, open-source, Google Authenticator compatible two-factor authentication (2FA) web app that generates RFC 6238 time-based one-time passwords (TOTP) entirely in the browser. Installable as a full-screen, offline-capable PWA. UI languages: Japanese and English.
+> A free, open-source, Google Authenticator compatible two-factor authentication (2FA) web app that generates RFC 6238 time-based one-time passwords (TOTP) entirely in the browser. Installable as a full-screen, offline-capable PWA. UI languages: Japanese, English, Simplified Chinese, Korean and Vietnamese.
 
 ## Links
 

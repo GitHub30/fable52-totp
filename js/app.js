@@ -4,9 +4,9 @@ import {
   active, archived, clearHistory, findDuplicate, label, live, loadHistory, loadOwner, loadPrefs, loadVault, logEvent,
   newAccount, savePrefs, saveVault, SORTS, tombstone,
 } from './store.js';
-import { applyLang, lang, pickLang, t } from './i18n.js';
+import { applyLang, lang, locale, pickLang, t } from './i18n.js';
 import {
-  deleteCloudData, getSession, getState, onSyncChange, promptOneTap, reloadSession, renderSignInButton,
+  deleteCloudData, getSession, getState, gsiNeedsReload, onSyncChange, promptOneTap, reloadSession, renderSignInButton,
   scheduleSync, setVaultListener, signOut, syncEnabled, syncNow,
 } from './sync.js';
 
@@ -742,7 +742,7 @@ function renderArchiveCount() {
 const archiveDialog = $('archiveDialog');
 function renderArchive() {
   const items = archived(vault).sort((a, b) => b.archivedAt - a.archivedAt);
-  const when = new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: 'short' });
+  const when = new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeStyle: 'short' });
   const body = $('archiveBody');
   body.replaceChildren(
     el('p', { class: 'set-note', text: t('archive.note') }),
@@ -777,11 +777,11 @@ function openStats() {
   const accounts = active(vault);
   const uses = history.filter((h) => h.type === 'use');
   const today = new Date().setHours(0, 0, 0, 0);
-  const when = new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: 'short' });
+  const when = new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeStyle: 'short' });
   // Compact timestamps leave room for account names: time only for today, no year for this year.
   const thisYear = new Date().getFullYear();
-  const fmtToday = new Intl.DateTimeFormat(lang, { timeStyle: 'short' });
-  const fmtYear = new Intl.DateTimeFormat(lang, { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const fmtToday = new Intl.DateTimeFormat(locale(), { timeStyle: 'short' });
+  const fmtYear = new Intl.DateTimeFormat(locale(), { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const shortWhen = (ms) => ms >= today ? fmtToday.format(ms) : new Date(ms).getFullYear() === thisYear ? fmtYear.format(ms) : when.format(ms);
   const tile = (n, key) => el('div', { class: 'tile' }, el('b', { text: String(n) }), el('span', { text: t(key) }));
   const events = (items) =>
@@ -875,6 +875,7 @@ $('themeSel').addEventListener('change', (e) => {
   prefs = { ...loadPrefs(), theme: e.target.value };
   savePrefs(prefs);
   applyTheme();
+  renderGsiButton();
 });
 $('langSel').addEventListener('change', (e) => {
   prefs = { ...loadPrefs(), lang: e.target.value };
@@ -882,6 +883,12 @@ $('langSel').addEventListener('change', (e) => {
   applyLang(prefs.lang);
   render();
   renderSyncUi();
+  if (gsiNeedsReload()) {
+    // Google's button can only switch language on a fresh page: reload (from the offline
+    // cache, so it is instant) and come back to Settings.
+    try { sessionStorage.setItem('totp.reopen', 'settings'); } catch { /* ignore */ }
+    location.reload();
+  }
   renderExportTable(!$('exportTable').hidden);
   paintClock();
 });
@@ -924,10 +931,13 @@ function renderSyncUi() {
   $('syncActions').hidden = !s;
   const gsi = $('gsiButton');
   if (s || !syncEnabled) gsi.textContent = '';
-  else if ($('settingsDialog').open && !gsi.childElementCount) {
-    const dark = document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
-    renderSignInButton(gsi, dark ? 'dark' : 'light', lang);
-  }
+  else if (!gsi.childElementCount && !gsi.dataset.rendering) renderGsiButton();
+}
+/** (Re)draw Google's button. Safe to call repeatedly: the latest call wins. */
+function renderGsiButton() {
+  if (!$('settingsDialog').open || getSession() || !syncEnabled) return;
+  const dark = document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
+  renderSignInButton($('gsiButton'), dark ? 'dark' : 'light', locale());
 }
 accountBtn.addEventListener('click', openSettings);
 onSyncChange(renderSyncUi);
@@ -975,6 +985,14 @@ if (syncEnabled && !getSession()) {
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }
+
+// Reopen Settings after the reload that a language change may trigger.
+try {
+  if (sessionStorage.getItem('totp.reopen') === 'settings') {
+    sessionStorage.removeItem('totp.reopen');
+    openSettings();
+  }
+} catch { /* storage unavailable */ }
 
 // PWA shortcuts (manifest.webmanifest): ./?action=scan | key
 const action = new URLSearchParams(location.search).get('action');

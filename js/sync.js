@@ -1,7 +1,7 @@
 // Google One Tap sign-in + vault sync against the Cloudflare Worker.
 import { CONFIG } from './config.js';
 import { canonical, live, loadNoAuto, loadOwner, loadSession, loadVault, mergeVaults, saveNoAuto, saveOwner, saveSession, saveVault } from './store.js';
-import { t } from './i18n.js';
+import { locale, t } from './i18n.js';
 
 export const syncEnabled = !!(CONFIG.googleClientId && CONFIG.syncUrl);
 
@@ -45,10 +45,15 @@ async function api(path, opts = {}) {
 
 // ---------- Google Identity Services ----------
 let gsiPromise;
+let gsiLocale = '';
+/** Google fixes its button language when its script first runs on the page. */
+export const gsiNeedsReload = () => !!gsiPromise && gsiLocale !== locale();
 function loadGsi() {
+  if (!gsiPromise) gsiLocale = locale();
   gsiPromise ??= new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = 'https://accounts.google.com/gsi/client';
+    // hl: Google's button text follows the app language, not just the browser's.
+    s.src = 'https://accounts.google.com/gsi/client?hl=' + encodeURIComponent(locale());
     s.async = true;
     s.onload = () => {
       google.accounts.id.initialize({
@@ -100,14 +105,29 @@ export async function promptOneTap() {
 }
 
 /** Render the standard "Sign in with Google" button as a reliable fallback. */
+let buttonSeq = 0;
 export async function renderSignInButton(el, theme, locale) {
   if (!syncEnabled) return false;
+  const my = ++buttonSeq;
+  el.dataset.rendering = '1';
   try {
     const id = await loadGsi();
-    el.textContent = '';
-    id.renderButton(el, { type: 'standard', theme: theme === 'dark' ? 'filled_black' : 'outline', size: 'large', shape: 'pill', text: 'signin_with', locale });
+    if (my !== buttonSeq) return false; // a newer render (language change) took over
+    // Render into a fresh element so nothing a previous script instance left behind survives.
+    const host = document.createElement('div');
+    el.replaceChildren(host);
+    el = host;
+    // Fixed width: without it Google's fallback button stretches across the whole
+    // sheet with its label floating in the middle. "outline" is Google's standard
+    // white button, which reads well on both themes.
+    id.renderButton(el, {
+      type: 'standard', theme: 'outline', size: 'large', shape: 'pill',
+      text: 'signin_with', logo_alignment: 'left', width: Math.min(320, el.parentElement.clientWidth || 320), locale,
+    });
     return true;
-  } catch { return false; }
+  } catch { return false; } finally {
+    if (my === buttonSeq) delete el.closest('[data-rendering]')?.dataset.rendering;
+  }
 }
 
 export function signOut() {

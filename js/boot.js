@@ -4,7 +4,9 @@
     var p = JSON.parse(localStorage.getItem('totp.prefs.v1')) || {};
     var d = document.documentElement;
     if (p.theme === 'light' || p.theme === 'dark') d.dataset.theme = p.theme;
-    d.lang = p.lang === 'ja' || p.lang === 'en' ? p.lang : /^ja\b/i.test(navigator.language || 'ja') ? 'ja' : 'en';
+    var tags = { ja: 'ja', en: 'en', zh: 'zh-CN', ko: 'ko', vi: 'vi' };
+    var nav = (navigator.language || 'ja').toLowerCase().split('-')[0];
+    d.lang = tags[p.lang] || tags[nav] || 'en';
   } catch (e) {}
   // Hide the app area until the first render so late content never shifts layout.
   var c = document.documentElement.classList;

@@ -19,6 +19,9 @@
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
   -webkit-text-size-adjust: 100%;
 }
+/* CJK fonts pick the right glyph shapes per language (shared Han characters differ). */
+:root:lang(zh) { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif; }
+:root:lang(ko) { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #0e1318; --surface: #171d24; --surface-2: #1f2730; --text: #e6e8eb; --muted: #a6adb6;
@@ -232,7 +235,7 @@ select {
 .about a { color: var(--primary); }
 .about-links { margin-top: 20px !important; }
 .about-links a { display: inline-block; padding: 12px 4px; }
-html:lang(ja) .about-en, html:lang(en) .about-ja { display: none; }
+html:lang(ja) .about-en, html:not(:lang(ja)) .about-ja { display: none; }
 @media (display-mode: standalone), (display-mode: fullscreen) { .about { display: none; } }
 
 /* ---------- FAB ---------- */
@@ -382,7 +385,8 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .set-note { margin-bottom: 12px; color: var(--muted); font-size: .9rem; }
 .set-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .set-field { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-.gsi { min-height: 0; }
+.gsi { min-height: 0; display: flex; }
+.gsi > div { max-width: 100%; }
 .gsi:not(:empty) { min-height: 44px; margin-bottom: 4px; }
 .export-table { margin: 8px 0; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
 .export-item { padding: 10px 14px; background: var(--surface); }

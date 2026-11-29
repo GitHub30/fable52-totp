@@ -138,3 +138,15 @@ test('sort orders', () => {
   assert.equal(ids('frequent'), '213');
   assert.equal(ids('added'), '123');
 });
+
+test('every language has every UI string', async () => {
+  const { dict } = await import('../js/i18n.js');
+  const base = Object.keys(dict.en).sort();
+  for (const [code, d] of Object.entries(dict)) {
+    assert.deepEqual(Object.keys(d).sort(), base, `language "${code}" is missing or has extra keys`);
+    for (const [k, v] of Object.entries(d)) {
+      // Placeholders must survive translation.
+      assert.deepEqual((v.match(/\{\w+\}/g) || []).sort(), (dict.en[k].match(/\{\w+\}/g) || []).sort(), `${code}.${k}`);
+    }
+  }
+});
