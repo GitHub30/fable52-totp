@@ -684,6 +684,13 @@ document.addEventListener('click', (e) => {
 });
 
 // ---------- Keyboard ----------
+// A key press outside a text field can only come from a physical keyboard (on-screen
+// keyboards appear only inside fields), so start showing shortcut hints for good.
+document.addEventListener('keydown', (e) => {
+  if (document.documentElement.classList.contains('has-kbd') || inField(e.target) || e.key === 'Unidentified' || e.key === 'Process') return;
+  document.documentElement.classList.add('has-kbd');
+  try { localStorage.setItem('totp.kbd.v1', '1'); } catch { /* ignore */ }
+}, true);
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !fabMenu.hidden) { closeFab(); return fabBtn.focus(); }
   if (e.target === searchInput) {

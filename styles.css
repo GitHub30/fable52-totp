@@ -109,7 +109,13 @@ kbd { font-family: inherit; }
   color: var(--muted); font-size: .8rem; text-align: center; pointer-events: none;
 }
 .search input:focus + .search-kbd, .search input:not(:placeholder-shown) + .search-kbd { display: none; }
-@media (hover: none) { .search-kbd { display: none; } }
+/* Keyboard shortcut hints are noise on touch-only devices. They come back as soon as a
+   physical keyboard is used (.has-kbd, set from app.js and remembered). */
+.touch-only { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  html:not(.has-kbd) .search-kbd, html:not(.has-kbd) .hint, html:not(.has-kbd) .kbd-only { display: none; }
+  html:not(.has-kbd) .touch-only { display: block; }
+}
 .account-btn img { width: 32px; height: 32px; border-radius: 50%; }
 .account-btn { position: relative; }
 .account-btn[data-state="syncing"] svg { animation: spin 1.2s linear infinite; }
