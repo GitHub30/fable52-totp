@@ -122,33 +122,48 @@ kbd { font-family: inherit; }
 /* ---------- List ---------- */
 main { max-width: 760px; margin: 0 auto; padding: 0 var(--safe-r) calc(104px + var(--safe-b)) var(--safe-l); }
 .toolbar {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  display: flex; justify-content: flex-end;
   padding: 4px 16px 8px;
-  color: var(--muted); font-size: .875rem;
+  font-size: .875rem;
 }
-.sort { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
 select {
   height: 44px; padding: 0 12px; max-width: 100%;
   border: 1px solid var(--border); border-radius: 20px;
   background: var(--surface); color: var(--text);
 }
-.remaining { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .app { min-height: calc(100dvh - 70px - var(--safe-t)); }
 @media (display-mode: standalone), (display-mode: fullscreen) { .app { min-height: 0; } }
 .js:not(.ready) .app { visibility: hidden; }
 .list { list-style: none; margin: 0; padding: 0 8px; }
 .row {
+  position: relative; border-radius: var(--radius);
+  touch-action: pan-y; /* horizontal drags are ours: swipe to delete */
+  -webkit-touch-callout: none;
+}
+.row-inner {
   display: flex; align-items: center; gap: 2px;
   border-radius: var(--radius);
-  position: relative;
 }
+/* Delete affordance revealed behind the row while it is swiped. */
+.row.swiping, .row.settling { background: var(--surface-2); overflow: hidden; }
+.row.swiping::after, .row.settling::after {
+  content: attr(data-del); position: absolute; top: 50%; right: 24px; translate: 0 -50%;
+  color: var(--muted); font-weight: 700;
+}
+.row.swipe-right::after { right: auto; left: 24px; }
+.row.armed { background: var(--danger); }
+.row.armed::after { color: var(--bg); }
+.row.swiping .row-inner, .row.settling .row-inner { background: var(--bg); position: relative; z-index: 1; }
+.row.swiping .row-inner { cursor: grabbing; }
+.row.settling .row-inner { transition: transform .17s ease-out; }
+.row.swiping::before, .row.settling::before { display: none; }
 .row { scroll-margin: 84px 0 110px; }
 .own-left { flex: none; margin-right: 4px; color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .row + .row::before {
   content: ""; position: absolute; inset: 0 16px auto 16px; border-top: 1px solid var(--border);
 }
-.row:hover, .row:focus-within { background: var(--surface-2); }
+.row:not(.swiping, .settling):hover .row-inner, .row:not(.swiping, .settling):focus-within .row-inner { background: var(--surface-2); }
 .row:hover::before, .row:focus-within::before, .row:hover + .row::before, .row:focus-within + .row::before { border-color: transparent; }
 .copy {
   flex: 1; min-width: 0;
@@ -164,12 +179,11 @@ select {
   font-size: clamp(1.9rem, 8vw, 2.4rem); line-height: 1.15; font-weight: 500;
   font-variant-numeric: tabular-nums; letter-spacing: .02em;
   color: var(--primary);
-  user-select: all; -webkit-user-select: all;
+  user-select: none; -webkit-user-select: none;
   min-height: 1.15em;
 }
 .row.copied .code { animation: pop .35s ease; }
 @keyframes pop { 40% { scale: 1.06; } }
-.row .icon-btn { color: var(--muted); }
 .hint {
   display: grid; place-items: center; flex: none;
   width: 28px; height: 28px; margin-right: 12px;
@@ -389,6 +403,7 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 
 @media (prefers-reduced-motion: reduce) {
   .sheet[open], .drawer[open], .fab-menu, .toast, .row.copied .code { animation: none; }
+  .row.settling .row-inner { transition: none; }
   .fab-btn { transition: none; }
 }
 

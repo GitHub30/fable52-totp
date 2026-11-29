@@ -108,7 +108,7 @@ function render(resort = true) {
   }
   order = sorted.map((a) => a.id);
   visible = sorted.filter((a) => !q || label(a).toLowerCase().includes(q));
-  const focused = document.activeElement?.closest?.('#list [data-id], #list [data-edit]');
+  const focused = document.activeElement?.closest?.('#list [data-id]');
   const focusKey = focused && (focused.dataset.id ? ['id', focused.dataset.id] : ['edit', focused.dataset.edit]);
   const old = rows;
   rows = new Map();
@@ -122,9 +122,10 @@ function render(resort = true) {
       el('span', { class: 'label', text: name }), codeEl);
     const own = (a.period || 30) !== 30;
     const left = own ? el('span', { class: 'own-left' }) : null;
-    const more = el('button', { class: 'icon-btn', type: 'button', 'data-edit': a.id, 'aria-label': t('edit.aria', { name }) }, icon('more'));
     const hint = el('kbd', { class: 'hint', 'aria-hidden': 'true', text: i < 10 ? String((i + 1) % 10) : '' });
-    const row = el('li', { class: 'row' + (a.id === copiedId ? ' copied' : '') + (own ? ' own' : '') }, copy, ...(left ? [left] : []), more, hint);
+    // The inner element slides under the finger; the <li> behind it shows the delete affordance.
+    const inner = el('div', { class: 'row-inner' }, copy, ...(left ? [left] : []), hint);
+    const row = el('li', { class: 'row' + (a.id === copiedId ? ' copied' : '') + (own ? ' own' : ''), 'data-row': a.id, 'data-del': t('delete') }, inner);
     // Only reuse a previous result that actually finished computing.
     rows.set(a.id, { row, codeEl, left, period: a.period || 30, counter: prev?.code ? prev.counter : -1, code: prev?.code ?? '' });
     frag.append(row);
@@ -183,8 +184,8 @@ function syncBar() {
   bar.style.animationName = '';
 }
 function paintClock() {
+  // The time left is shown by the progress bar at the top; the codes turn red for the last 5 s.
   const left = 30 - (Math.floor(Date.now() / 1000) % 30);
-  $('remaining').textContent = t('remaining', { n: left });
   document.body.classList.toggle('ending', left <= 5);
   return left;
 }
@@ -235,10 +236,9 @@ async function copyCode(id) {
 }
 
 list.addEventListener('click', (e) => {
+  if (suppressClick?.contains(e.target)) { suppressClick = null; return; }
   const copy = e.target.closest('[data-id]');
-  if (copy) return copyCode(copy.dataset.id);
-  const edit = e.target.closest('[data-edit]');
-  if (edit) openKeyDialog({ edit: edit.dataset.edit });
+  if (copy) copyCode(copy.dataset.id);
 });
 
 // ---------- Adding ----------
@@ -473,8 +473,15 @@ $('keyForm').addEventListener('submit', (e) => {
 $('deleteBtn').addEventListener('click', () => {
   const acc = live(vault).find((a) => a.id === editingId);
   if (!acc || !confirm(t('delete.confirm', { name: label(acc) }))) return;
-  const backup = { ...acc };
   keyDialog.close();
+  deleteAccount(acc.id);
+});
+
+/** Delete with a 10 s undo. Callers decide whether to ask first. */
+function deleteAccount(id) {
+  const acc = live(vault).find((a) => a.id === id);
+  if (!acc) return;
+  const backup = { ...acc };
   mutate((v) => {
     const i = v.findIndex((x) => x.id === acc.id);
     if (i >= 0) { v[i] = tombstone(acc); logEvent('delete', acc); }
@@ -486,6 +493,90 @@ $('deleteBtn').addEventListener('click', () => {
       if (i >= 0) v[i] = restored; else v.push(restored);
     }),
   });
+}
+
+// ---------- Row gestures: swipe left/right to delete, long-press / right-click to edit ----------
+let gesture = null;
+let suppressClick = null; // the row whose next click belongs to a gesture, not a copy
+const SWIPE_START = 12, LONG_PRESS_MS = 550;
+function endGesture() {
+  if (!gesture) return;
+  clearTimeout(gesture.timer);
+  gesture = null;
+}
+list.addEventListener('pointerdown', (e) => {
+  const row = e.target.closest('.row');
+  if (!row || !e.isPrimary || e.button !== 0) return;
+  endGesture();
+  suppressClick = null;
+  const g = gesture = { row, inner: row.firstElementChild, id: row.dataset.row, pid: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, swiping: false };
+  if (e.pointerType !== 'mouse') {
+    g.timer = setTimeout(() => {
+      if (gesture !== g || g.swiping) return;
+      endGesture();
+      suppressClick = g.row;
+      navigator.vibrate?.(15);
+      openKeyDialog({ edit: g.id });
+    }, LONG_PRESS_MS);
+  }
+});
+list.addEventListener('pointermove', (e) => {
+  const g = gesture;
+  if (!g || e.pointerId !== g.pid) return;
+  const dx = e.clientX - g.x, dy = e.clientY - g.y;
+  if (!g.swiping) {
+    if (Math.abs(dy) > SWIPE_START && Math.abs(dy) > Math.abs(dx)) return endGesture(); // vertical scroll
+    if (Math.abs(dx) < SWIPE_START) return;
+    g.swiping = true;
+    clearTimeout(g.timer);
+    try { g.row.setPointerCapture(g.pid); } catch { /* pointer already gone */ }
+    g.row.classList.add('swiping');
+    getSelection()?.removeAllRanges();
+  }
+  g.dx = dx;
+  const width = g.row.offsetWidth;
+  g.row.classList.toggle('swipe-right', dx > 0);
+  g.row.classList.toggle('armed', Math.abs(dx) > Math.min(160, width * 0.35));
+  g.inner.style.transform = `translateX(${dx}px)`;
+});
+function finishSwipe(e, cancelled) {
+  const g = gesture;
+  if (!g || e.pointerId !== g.pid) return;
+  endGesture();
+  if (!g.swiping) return;
+  suppressClick = g.row; // the release must not also copy the code
+  setTimeout(() => { if (suppressClick === g.row) suppressClick = null; }, 350);
+  const armed = !cancelled && g.row.classList.contains('armed');
+  g.row.classList.remove('swiping', 'armed');
+  g.row.classList.add('settling');
+  if (!armed) {
+    g.inner.style.transform = '';
+    setTimeout(() => g.row.classList.remove('settling', 'swipe-right'), 200);
+    return;
+  }
+  g.inner.style.transform = `translateX(${g.dx > 0 ? 110 : -110}%)`;
+  setTimeout(() => deleteAccount(g.id), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 170);
+}
+list.addEventListener('pointerup', (e) => finishSwipe(e, false));
+list.addEventListener('pointercancel', (e) => finishSwipe(e, true));
+list.addEventListener('contextmenu', (e) => {
+  const row = e.target.closest('.row');
+  if (!row) return;
+  e.preventDefault();
+  endGesture();
+  openKeyDialog({ edit: row.dataset.row });
+});
+list.addEventListener('keydown', (e) => {
+  const id = e.target.closest?.('[data-id]')?.dataset.id;
+  if (!id || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    e.preventDefault();
+    const acc = live(vault).find((a) => a.id === id);
+    if (acc && confirm(t('delete.confirm', { name: label(acc) }))) deleteAccount(id);
+  } else if (e.key === 'F2') {
+    e.preventDefault();
+    openKeyDialog({ edit: id });
+  }
 });
 
 // ---------- Scanner ----------
